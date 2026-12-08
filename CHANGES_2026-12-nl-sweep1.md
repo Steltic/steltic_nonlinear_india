@@ -96,3 +96,16 @@ re-run, no re-design (a building that correctly fails an analysis is reported as
   (`vmax_policy.full_lower_bound`): tail `lower_bound` -> yes; captured / component_limit / max_drift / not_needed ->
   no; no tail status -> a solver stop is. The recovered stop reason names where the tail ended
   ("... recovered by fine_step to u = 404 mm (V = 78% of Vmax)").
+
+## NL-45 -- Ex8: a plausible step across lambda = 10 is the sweep ceiling, not a runaway (PR #31)
+
+* IN_Ex8 (SMF portal, wind-governed, Chennai): 0.9DL +/- 1.5EQ_X climbed smoothly to lambda 9.9955 at 1.3 % drift
+  (917 converged steps after the NL-30 retry, no failed step); the next step (10.004) broke the NL-36 bound
+  `|lambda| > 10` and was discarded as a numerical runaway -> SOLVER_FAILURE, gate partial. The bound's premise ("no
+  factored combination is carried 10 times over") does not hold for a small seismic load on a wind-designed portal
+  (pushover Vmax 30 x VB).
+* `solver.lambda_runaway`: beyond the ceiling is a runaway only with a one-step jump or after a step already beyond it
+  (IN_Ex9's 0.71 -> 5 576 and -78 892 still are). A plausible step that crosses it is recorded as the peak and the
+  sweep stops with termination `lambda_ceiling` -> NO_LIMIT_POINT ("the structure carries more than 10 x this
+  combination"). The stored-results re-check (`cli._stored_runaway_index` / `reclassify_stored_run`) uses the same
+  rule. Ex8: both runs NO_LIMIT_POINT at lambda 10.03, no solver failures, gate complete.

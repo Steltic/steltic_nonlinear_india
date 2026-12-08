@@ -729,12 +729,13 @@ def solver_failure_summary(runs):
 
 
 def _stored_runaway_index(hist, dlam=0.05):
-    """Index of the first step of a stored lambda history beyond the NL-36 bounds (|lambda| > 10, or a one-step change
-    > max(1.0, 20 dlam)), else None."""
+    """Index of the first step of a stored lambda history beyond the NL-36 bounds (a one-step change > max(1.0,
+    20 dlam), or |lambda| > 10 reached by such a jump or after a step already beyond it -- NL-45: one plausible step
+    across the ceiling is where a sweep stops, not a runaway), else None."""
     jump = max(solver.RUNAWAY_JUMP, 20.0 * abs(dlam or 0.05))
     for i in range(1, len(hist or [])):
         lam, lam0 = float(hist[i][0]), float(hist[i - 1][0])
-        if abs(lam) > solver.RUNAWAY_LAMBDA or abs(lam - lam0) > jump:
+        if solver.lambda_runaway(lam, lam0, jump) or abs(lam - lam0) > jump:
             return i
     return None
 
@@ -759,7 +760,7 @@ def reclassify_stored_run(r, dlam=0.05):
     crit = None
     if i_r is not None:
         crit = "lambda %.6g after %.4g at step %d of the stored curve" % (hist[i_r][0], hist[i_r - 1][0], i_r)
-    elif lam_st > solver.RUNAWAY_LAMBDA:
+    elif lam_st > solver.RUNAWAY_LAMBDA and r.get("termination") != solver.LAMBDA_CEILING_TERM:
         crit = "|lambda| %.4g > %.0f" % (lam_st, solver.RUNAWAY_LAMBDA)
     elif drift > solver.RUNAWAY_DRIFT:
         crit = "storey drift %.4g %% > %.0f %%" % (100 * drift, 100 * solver.RUNAWAY_DRIFT)
