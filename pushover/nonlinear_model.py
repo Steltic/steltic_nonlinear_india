@@ -940,7 +940,8 @@ def pushover(pkg, hinges, direction, loads, prm, max_roof_drift=0.08, dU0=None, 
         tail = _tail_recovery(rec, snapshot, roof, dof, dU0, umax, Vmax, tail_strategies, verbose)
         Vmax = max(Vmax, max(rec["V"]))
         if tail["captured"]:
-            stop_reason += "; descending branch recovered by %s" % "+".join(t["strategy"] for t in tail["tried"])
+            stop_reason += ("; descending branch recovered by %s to u=%.2f in (V = %.0f%% of Vmax)"
+                            % ("+".join(t["strategy"] for t in tail["tried"]), rec["u"][-1], 100 * rec["V"][-1] / Vmax))
     elif stop_reason.startswith("reached max") and rec["V"][-1] > 0.8 * Vmax:
         tail = dict(needed=True, tried=[], captured=False, status="max_drift",
                     message="reached the max roof drift before losing 20%; raise --max-drift to capture delta_u")

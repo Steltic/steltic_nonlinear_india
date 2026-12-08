@@ -65,7 +65,7 @@ def factors(hr) -> dict:
 
 def build_plan(nm, cfg, nsub=(2, 2, 4), rigid_end_offset=False) -> dict | None:
     """{columns: {mtag: dict(r, N_LL_N)}, ...} or None when the HR design applies no reduction (cfg
-    column_imposed_load_reduction unset, or no HR gravity record). One linear-elastic analysis (P-Delta topology, as
+    column_imposed_load_reduction unset, or no HR gravity record). One linear-elastic analysis (the HR transformations, as
     the gravity-transfer gate) of the HR 'Lfloor' state at factor 1."""
     from .model_gmnia import GMNIAModel
     try:
@@ -79,7 +79,7 @@ def build_plan(nm, cfg, nsub=(2, 2, 4), rigid_end_offset=False) -> dict | None:
     if not r_by or not (hr.get("states") or {}).get("Lfloor"):
         return None
     g = GMNIAModel(nm, cfg, nsub=nsub, elastic=True, residual="none", out_of_plumb=(None, 0.0), bow=0.0, brace_bow=0.0,
-                   rigid_end_offset=rigid_end_offset, transf_type="PDelta")
+                   rigid_end_offset=rigid_end_offset, transf_type="HR")
     g.build().prepare()
     ops.timeSeries("Linear", 1); ops.pattern("Plain", 1, 1)
     chains = {}

@@ -63,11 +63,21 @@ def _curve(dd):
     return list(u or []), list(V or [])
 
 
+TAIL_RESOLVED = ("captured", "component_limit", "max_drift", "not_needed")
+
+
 def full_lower_bound(dd) -> bool:
-    """The curve ended in a numerical stop (scripts/build_site_index.py rule)."""
+    """The curve ended in a numerical stop before it lost strength: its Vmax is a lower bound (the one rule of the
+    report, the viewer, the comparison and scripts/build_site_index.py). NL-44: a solver stop whose descending branch
+    the tail ladder then recovered (tail status 'captured') is NOT a lower bound -- IN_Ex2 X (stop at 162 mm, fine_step
+    on to 404 mm, V = 78 % of Vmax) was reported as one. Without a tail status, a solver stop is."""
     cap = (dd or {}).get("capacity") or {}
     tail = cap.get("tail_status") or ((dd or {}).get("tail") or {}).get("status")
-    return (tail == "lower_bound") or str((dd or {}).get("stop_reason") or "").startswith("solver")
+    if tail == "lower_bound":
+        return True
+    if tail in TAIL_RESOLVED:
+        return False
+    return str((dd or {}).get("stop_reason") or "").startswith("solver")
 
 
 def _bases(dd, level):
