@@ -45,6 +45,15 @@ import math
 END_TOL_MM = 1.0          # a station within 1 mm of an element end is that end node
 
 
+def _pos(v):
+    """A positive float, else None."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 and math.isfinite(v) else None
+
+
 def _springs_by_node(nm):
     out = set()
     for a in getattr(nm, "springs", None) or []:
@@ -477,7 +486,11 @@ def rolled_source(nm, cfg):
       columns  every column element whose role has K_factors Ky < 1 -- the design's out-of-plane buckling length
                Ky x L counts intermediate restraint (girts / fly braces). Lateral restraint (weak-axis direction, to a
                rigid stud on the element's chord) at k x Ky x L from the element's foot, exactly the HR flexural basis.
-               No torsional restraint: the HR LTB check of a column uses the element length (no LLT declared).
+               Also every column element with a cfg['member_overrides']['e<tag>'] Ly_mm shorter than it (NL-39,
+               IN_Ex10 2026-12: wall columns on girts declared per element, K_factors Ky = 1 for their role); the
+               shorter spacing governs. Torsional restraint at the stations only where that element's
+               member_overrides LLT_sag_mm and LLT_hog_mm are both <= the spacing (both flanges held); else none --
+               the HR LTB check of a column then uses the element length.
       warping  rolled I sections in a chain carry G J + pi^2 E Cw / L_t^2 (L_t as NL-33: between modelled torsional
                restraints, twice the gap next to a joint without one).
 
@@ -523,8 +536,11 @@ def rolled_source(nm, cfg):
             pm[cid] = dict(elements=[int(m.tag) for m in ms])
             chains[cid] = dict(kind="rafter", plane=idx, members=[cid])
             n_raf += 1
-    # ---- columns with a declared out-of-plane restraint (Ky < 1)
+    # ---- columns with a declared out-of-plane restraint (K_factors Ky < 1, or a per-element
+    #      cfg['member_overrides']['e<tag>'] Ly_mm shorter than the element -- NL-39, IN_Ex10 2026-12 wall columns)
     K = cfg.get("K_factors") or {}
+    MO = cfg.get("member_overrides") or {}
+    n_col_mo = n_col_tors = 0
     for m in nm.members:
         if m.kind != "col":
             continue
@@ -533,13 +549,26 @@ def rolled_source(nm, cfg):
             Ky = float(kk.get("Ky")) if isinstance(kk, dict) and kk.get("Ky") is not None else None
         except (TypeError, ValueError):
             Ky = None
-        if not Ky or Ky >= 1.0:
-            continue
+        mo = MO.get("e%d" % int(m.tag))
+        mo = mo if isinstance(mo, dict) else {}
+        ly = _pos(mo.get("Ly_mm"))
         a, b = (m.n1, m.n2) if nodes[m.n1][2] <= nodes[m.n2][2] else (m.n2, m.n1)
         H = nodes[b][2] - nodes[a][2]
         if H <= 1.0 or math.hypot(nodes[b][0] - nodes[a][0], nodes[b][1] - nodes[a][1]) > 1.0:
             continue                                             # vertical columns only
-        s = Ky * H
+        cands = []
+        if Ky and Ky < 1.0:
+            cands.append((Ky * H, "K_factors[%s] Ky = %.4g" % (m.role, Ky)))
+        if ly and ly < H - END_TOL_MM:
+            cands.append((ly, "member_overrides e%d Ly_mm = %g" % (int(m.tag), ly)))
+        if not cands:
+            continue
+        s, s_src = min(cands)
+        Ky = s / H
+        # both flanges held at the station: the design's LTB lengths (member_overrides LLT_sag_mm and LLT_hog_mm)
+        # are no longer than the lateral spacing -> lateral + torsional restraint, as a PEB fly brace (NL-33)
+        llt = [_pos(mo.get("LLT_sag_mm")), _pos(mo.get("LLT_hog_mm"))]
+        tors = all(llt) and max(llt) <= s + END_TOL_MM
         lat = []
         k = 1
         while k * s < H - END_TOL_MM:
@@ -559,16 +588,23 @@ def rolled_source(nm, cfg):
         sd = "Y" if int(getattr(m, "transf", 1) or 1) == 1 else "X"     # transf 1: strong axis resists Y (engine3d)
         cid = "C%d" % int(m.tag)
         pm[cid] = dict(elements=[int(m.tag)])
+        rs = dict(lateral_mm=[], girts_mm=girts, fly_braces_mm=lat) if tors else dict(lateral_mm=lat, girts_mm=girts)
         chains[cid] = dict(kind="column", base=int(a), top=int(b), strong_dir=sd, members=[cid],
-                           restraints=dict(lateral_mm=lat, girts_mm=girts), base_fixed=(a in nm.fixes),
-                           Ky=Ky, KyL_mm=round(s, 1))
+                           restraints=rs, base_fixed=(a in nm.fixes),
+                           Ky=round(Ky, 4), KyL_mm=round(s, 1), KyL_source=s_src, torsional=bool(tors))
         n_col += 1
+        n_col_mo += s_src.startswith("member_overrides")
+        n_col_tors += bool(tors)
     if not chains:
         return None
     col_tops = {int(max((m.n1, m.n2), key=lambda t: nodes[t][2])) for m in nm.members if m.kind == "col"}
     basis = dict(spacings_mm=sp, sources=src, brief_fallback=fallback, rafter_chains=n_raf, column_elements=n_col,
-                 column_rule="lateral restraint at k x Ky x L (cfg K_factors[role]['Ky'] < 1), no torsional restraint "
-                             "(the HR column LTB check uses the element length)",
+                 column_elements_member_overrides=n_col_mo, column_elements_torsional=n_col_tors,
+                 column_rule="lateral restraint at k x s from the element foot, s = the shorter of Ky x L (cfg "
+                             "K_factors[role]['Ky'] < 1) and the element's cfg member_overrides Ly_mm; torsional "
+                             "restraint too where the element's member_overrides LLT_sag_mm and LLT_hog_mm are both "
+                             "<= s (both flanges held, the design's LTB length), else none (the HR column LTB check "
+                             "uses the element length)",
                  rafter_rule="fly braces (lateral + torsional) at LLT_hog_mm['roof'] along the slope from each eave; "
                              "purlins (top flange only) not modelled")
     return dict(chains=chains, members=pm, flange_braces={"rafter": {}}, col_tops=col_tops, rafter_abs=rafter_abs,
@@ -584,11 +620,12 @@ def summary(p):
         spc = b.get("spacings_mm") or {}
         return ("Rolled-section restraints (from the HR design input%s): rafters %d lateral (roof-diaphragm ties) + %d "
                 "torsional (fly braces at %s mm along the slope); columns %d lateral (studs on %d column elements at "
-                "Ky·L, no torsional); %d HR elements split at a station; %d one-flange (purlin / girt only) stations "
+                "Ky·L or the element's member_overrides Ly) + %d torsional (where the design's LTB length "
+                "matches); %d HR elements split at a station; %d one-flange (purlin / girt only) stations "
                 "not modelled (conservative); warping lengths %s mm"
                 % (("; %s spacing from the project brief" % ", ".join(b["brief_fallback"])) if b.get("brief_fallback") else "",
                    c["rafter_lateral"], c["rafter_torsion"], ("%.0f" % spc["fly"]) if spc.get("fly") else "—",
-                   c["column_lateral"], c["studs"], c["split_elements"], c["not_modelled_one_flange"],
+                   c["column_lateral"], c["studs"], c["column_torsion"], c["split_elements"], c["not_modelled_one_flange"],
                    "-".join("%.0f" % v for v in (c.get("warping_length_mm") or [])) or "none"))
     return ("PEB restraints (the purlin, girt and fly-brace stations of the HR design, read as the HR design reads "
             "them: Steltic design ruling D-T1, lateral-torsional buckling checked segment by segment between "
