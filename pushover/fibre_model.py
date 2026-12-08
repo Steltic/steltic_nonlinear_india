@@ -331,6 +331,8 @@ def build_fibre(pkg, prm, PG, verbose=True, nseg=4, nip=5, nf_flange=(8, 4), nf_
         rel = e["release"] or []
         flag = "-releasey" if slot == "Iy" else "-releasez"
         relz = int(rel[rel.index(flag) + 1]) if flag in rel else 0
+        mflag = "-releasez" if slot == "Iy" else "-releasey"
+        rely = int(rel[rel.index(mflag) + 1]) if mflag in rel else 0      # NL-41: minor-axis release
         # force-controlled columns: still fibre (distributed) but note them
         if kind == "col":
             prm_c = prm
@@ -342,13 +344,20 @@ def build_fibre(pkg, prm, PG, verbose=True, nseg=4, nip=5, nf_flange=(8, 4), nf_
             if HM.column_hinge(sec, L, PG.get(e["tag"], 0.0), prm_c).force_controlled:
                 stats["force_controlled"] += 1
         end1, end2 = e["n1"], e["n2"]
-        # major-axis releases -> pin (no rotational continuity); unreleased -> continuous fibre
-        if relz in (1, 3):
+        # releases -> pin on the released rotation(s); unreleased -> continuous fibre. NL-41: the MINOR-axis release
+        # too (a column's -releasey: IN_Ex6 2026 fixed bases pinned about the weak axis -- the push and NLRHA models
+        # had every base fixed both ways, T1x 0.84 s against the HR 0.96 s); weak rotation = the column's other
+        # horizontal axis, a beam's vertical axis (global Z)
+        sdof = strong_rot_dof(pkg, e, kind)
+        wdof = (9 - sdof) if kind == "col" else 6
+        rr1 = ({sdof} if relz in (1, 3) else set()) | ({wdof} if rely in (1, 3) else set())
+        rr2 = ({sdof} if relz in (2, 3) else set()) | ({wdof} if rely in (2, 3) else set())
+        if rr1:
             end1 = FIB_PIN_NODE + e["tag"] * 10 + 1; ops.node(end1, *p1); ops.mass(end1, *([tiny] * 6))
-            dof = strong_rot_dof(pkg, e, kind); _pin(e["n1"], end1, {dof}); stats["released_ends"] += 1
-        if relz in (2, 3):
+            _pin(e["n1"], end1, rr1); stats["released_ends"] += 1
+        if rr2:
             end2 = FIB_PIN_NODE + e["tag"] * 10 + 2; ops.node(end2, *p2); ops.mass(end2, *([tiny] * 6))
-            dof = strong_rot_dof(pkg, e, kind); _pin(e["n2"], end2, {dof}); stats["released_ends"] += 1
+            _pin(e["n2"], end2, rr2); stats["released_ends"] += 1
         secTag = _fibre_sec(sec, kind, e["tag"])
         chain = [end1]
         for si in range(1, nseg):
