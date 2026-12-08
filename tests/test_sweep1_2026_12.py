@@ -27,8 +27,9 @@ def test_a_rigid_or_missing_declaration_says_nothing(tmp_path):
 
 # ======================================================== NL-39 per-element member_overrides Ly on rolled columns (Ex10)
 class _M:
-    def __init__(self, tag, n1, n2, kind="col", role="gravity_col", transf=1):
+    def __init__(self, tag, n1, n2, kind="col", role="gravity_col", transf=1, section="NPB400X180X66.31"):
         self.tag, self.n1, self.n2, self.kind, self.role, self.transf = tag, n1, n2, kind, role, transf
+        self.section = section
 
 
 class _NM:
@@ -69,3 +70,36 @@ def test_the_shorter_of_ky_l_and_the_override_governs():
     ch = PR.rolled_source(_wall_nm(), cfg)["chains"]
     assert ch["C3"]["KyL_mm"] == 2000.0 and ch["C5"]["KyL_mm"] == 4750.0
     assert ch["C5"]["KyL_source"].startswith("K_factors")
+
+
+def test_overrides_resolve_like_the_hr_engine_role_section_and_tag():
+    """NL-39b (IN_Ex9 2026): girt / fly-brace lengths declared per role and section; e<tag> wins field by field."""
+    from steltic_ddm import peb_restraints as PR
+    cfg = dict(member_overrides={"NPB400X180X66.31": {"Ly_mm": 9000.0}, "column:NPB400X180X66.31": {"LLT_sag_mm": 1.0},
+                                 "gravity_col:NPB400X180X66.31": {"Ly_mm": 3000.0, "LLT_sag_mm": 3000.0, "LLT_hog_mm": 3000.0},
+                                 "e3": {"LLT_hog_mm": 2500.0}, "lateral_col:NPB400X180X66.31": {"Ly_mm": 1.0}})
+    f, keys = PR.member_override(cfg, _M(3, 1, 2))
+    assert f == {"Ly_mm": 3000.0, "LLT_sag_mm": 3000.0, "LLT_hog_mm": 2500.0}
+    assert keys == ["NPB400X180X66.31", "column:NPB400X180X66.31", "gravity_col:NPB400X180X66.31", "e3"]
+    cfg.update(jurisdiction="india", K_factors={"gravity_col": {"Ky": 1.0}})
+    ch = PR.rolled_source(_wall_nm(), cfg)["chains"]
+    assert ch["C3"]["KyL_mm"] == 3000.0 and ch["C3"]["torsional"] and ch["C5"]["KyL_mm"] == 3000.0
+    assert "gravity_col:NPB400X180X66.31" in ch["C3"]["KyL_source"]
+
+
+def test_rafter_fly_braces_from_a_role_section_override_when_the_cfg_has_no_roof_llt():
+    """IN_Ex9 2026: cfg LLT_hog_mm is None and the roof's bottom-flange length is 'roof:<SECTION>' LLT_hog_mm 3000 --
+    the rafters got no fly braces (warping length ~49 m). 24 m span, 6 m rise: fly braces every 3 m along the slope."""
+    from steltic_ddm import peb_restraints as PR
+    nodes = {1: (0.0, 0.0, 0.0), 2: (0.0, 0.0, 8000.0), 3: (12000.0, 0.0, 11000.0), 4: (24000.0, 0.0, 8000.0),
+             5: (24000.0, 0.0, 0.0)}
+    nm = _NM([_M(1, 1, 2, role="lateral_col"), _M(2, 2, 3, kind="beam", role="roof", section="NPB600X220X122.45"),
+              _M(3, 3, 4, kind="beam", role="roof", section="NPB600X220X122.45"), _M(4, 5, 4, role="lateral_col")], nodes)
+    nm.fixes = {1: 1, 5: 1}
+    cfg = dict(jurisdiction="india", K_factors={"lateral_col": {"Ky": 1.0}},
+               roof_planes=[dict(axis="X", eave_coords_mm=[0.0, 24000.0], ridge_coord_mm=12000.0, eave_z_mm=8000.0,
+                                 ridge_z_mm=11000.0)],
+               member_overrides={"roof:NPB600X220X122.45": {"LLT_sag_mm": 1500.0, "LLT_hog_mm": 3000.0, "Ly_mm": 3000.0}})
+    src = PR.rolled_source(nm, cfg)
+    assert src["basis"]["spacings_mm"]["fly"] == 3000.0 and "roof:NPB600X220X122.45" in src["basis"]["sources"]["fly"]
+    assert len(src["rafter_abs"][0]["fly"]) == 8                       # 12.37 m slope: 4 per side

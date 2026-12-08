@@ -17,3 +17,15 @@ re-run, no re-design (a building that correctly fails an analysis is reported as
 * **Flexible diaphragm disclosure.** A design that declares its roof diaphragm flexible (`cfg diaphragm_7_6_4.declared`
   / `diaphragm`) is disclosed in the complete-gate disclosures (`diaphragm_flexible_modelled_rigid`) and in the
   pushover, NLRHA and DDM reports: the nonlinear models tie the roof with a rigid diaphragm.
+
+## Ex9 (gable warehouse SMF + SCBF, snow, Shimla) -- before the run
+
+* **NL-39b: `member_overrides` resolved as the HR engine resolves them.** The 2026 Ex9 cfg declares its out-of-plane
+  lengths per role and section (`'gravity_col:NPB400X180X66.31'` Ly_mm 3000, `'roof:WPB360X370X197.66'` LLT_hog_mm
+  3000) with `K_factors` Ky = 1 and no cfg `LLT_hog_mm`; NL-39 read only `e<tag>` keys, and the rafter fly-brace
+  spacing only from `LLT_hog_mm['roof']` -- the GMNIA would have left the columns free over their height and the
+  rafters free over ~49 m. `peb_restraints.member_override` now resolves `<SECTION>` < `column|beam|brace:<SECTION>`
+  < `<kind>:<SECTION>` < `<role>:<SECTION>` < `e<tag>` field by field (steltic_india
+  `design_pipeline.member_override`); an override Ky wins over `K_factors`; a shed without a roof `LLT_hog_mm` takes
+  the rafter fly-brace spacing from the shortest rafter override `LLT_hog_mm`. Ex9: 72 rafter fly braces at 3 m along
+  the slope (as the 2026-10 gold), 54 column stations on 29 elements; Ex10 unchanged.
