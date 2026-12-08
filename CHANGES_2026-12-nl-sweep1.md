@@ -47,3 +47,16 @@ re-run, no re-design (a building that correctly fails an analysis is reported as
     reaches keeps the stacked chord. Pushover (`rec['story_drift']`, `postprocess._drifts`, viewer frames `dr`) and
     NLRHA (peak and residual drifts) use it. The stacked reading (u_k - u_k-1) / h_k measured the hall roof against
     the lean-to beside it, and the pushover's signed `max` hid a negative drift.
+
+## Ex6 (OMF warehouse with mezzanine, Hyderabad) -- first run: DDM stopped at the transfer gate
+
+* **NL-41: released columns (fixed bases pinned about the weak axis, `-releasey` on 20 columns).**
+  * DDM: the GMNIA was 35-90 % softer than the HR model (T1 1.30 s against 0.963 s; ELF roof displacement 1.6-1.9 x)
+    and the transfer gate stopped the run. A released column keeps its strong-axis base fixity through the end-pin
+    zeroLength, whose rotational spring K_ROT = 1e10 is rigid in kip-in but is a quarter of 4 E I / L of a WPB320
+    column in the India N-mm model. `GMNIAModel._pin_mats`: in N-mm the pin's rigid DOFs are 1000 x the member's own
+    E A / L and 4 E I_max / L (as the EBF link springs); kip-in unchanged. Ex6 GMNIA periods now 0.964 / 0.595 /
+    0.557 s against the HR 0.963 / 0.595 / 0.556 s.
+  * Pushover and NLRHA: the fibre model read only the MAJOR-axis release, so every Ex6 base was fixed both ways
+    (`released_ends=0`; T1x 0.84-0.86 s against the HR 0.96 s). `fibre_model` now pins the minor-axis rotation too
+    (a column's other horizontal axis, a beam's vertical axis). Ex6 pushover: 20 released ends, T1 1.007 / 0.612 s.

@@ -436,14 +436,37 @@ class GMNIAModel:
             self.sec_props[tag] = dict(label=m.section, kind=m.kind, Fy=fy, **props)
         return self.secs[key]
 
-    def _pin(self, grid_node, dup_node, released, axis=None, yp=None):
+    def _pin_mats(self, m, L):
+        """NL-41: (mat_trans, mat_rot) for a member's end pin. K_TRANS / K_ROT (1e9 / 1e10) are rigid in kip-in but
+        NOT in the India N-mm model: a released COLUMN keeps its strong-axis base fixity through mat 2, and 1e10
+        N-mm/rad is a quarter of 4 E I / L of an IN_Ex6 WPB320 column (4.1e10) -- the GMNIA was 35-90 % softer than
+        the HR model (T1 1.30 s against 0.96 s; transfer gate failed). In N-mm the rigid DOFs are 1000 x the member's
+        own E A / L and 4 E I_max / L (as the EBF link springs); kip-in keeps mats 1 / 2."""
+        if getattr(self, "_fibre_units", "kip-in") != "N-mm" or m is None or not L:
+            return 1, 2
+        try:
+            from pushover import india_materials as IM
+            sp = IM.section_props_mm(m.section) or {}
+            A = float(sp.get("A") or 0.0); I = max(float(sp.get("Ix") or 0.0), float(sp.get("Iy") or 0.0))
+        except Exception:                                  # noqa: BLE001 -- unknown section: the model-wide springs
+            return 1, 2
+        if A <= 0 or I <= 0:
+            return 1, 2
+        E = float(getattr(self.builder, "E", 200000.0) or 200000.0)
+        kt, kr = max(K_TRANS, 1e3 * E * A / L), max(K_ROT, 1e3 * 4.0 * E * I / L)
+        bld = self.builder
+        mt = bld.next_mat; bld.next_mat += 1; ops.uniaxialMaterial("Elastic", mt, kt)
+        mr = bld.next_mat; bld.next_mat += 1; ops.uniaxialMaterial("Elastic", mr, kr)
+        return mt, mr
+
+    def _pin(self, grid_node, dup_node, released, axis=None, yp=None, mats=(1, 2)):
         """zeroLength from grid_node to dup_node: stiff on all DOFs except `released` (1..6).
         With `axis` (a unit vector) the spring's local x is aligned with the member so that dir 4 is the
         member's own torsion -- a brace pin releases bending (5, 6) but keeps torsion, otherwise the
         brace would have a free rigid-body twist and a singular stiffness matrix. `yp` (NL-33) sets the spring's
         local y to the element's local y, so dirs 5 / 6 are the element's own local rotations."""
         dirs = [d for d in range(1, 7) if d not in released]
-        mats = [1 if d <= 3 else 2 for d in dirs]
+        mats = [mats[0] if d <= 3 else mats[1] for d in dirs]
         tag = PIN_ELE0 + len(self.pins) + 1
         args = ["-mat", *mats, "-dir", *dirs]
         if axis is not None:
@@ -587,12 +610,13 @@ class GMNIAModel:
         if m.kind == "brace" and self.brace_pins:
             rel1, rel2 = {5, 6}, {5, 6}                 # local: release bending, keep torsion (dir 4)
             axis = tuple((p2[q] - p1[q]) / L for q in range(3))
+        pm = self._pin_mats(m, L) if (rel1 or rel2) else (1, 2)
         if rel1:
             end1 = PIN_NODE0 + m.tag * 10 + 1
-            ops.node(end1, *p1); self._pin(m.n1, end1, rel1, axis, yp)
+            ops.node(end1, *p1); self._pin(m.n1, end1, rel1, axis, yp, mats=pm)
         if rel2:
             end2 = PIN_NODE0 + m.tag * 10 + 2
-            ops.node(end2, *p2); self._pin(m.n2, end2, rel2, axis, yp)
+            ops.node(end2, *p2); self._pin(m.n2, end2, rel2, axis, yp, mats=pm)
         if self._is_secondary(m):
             from .sections_fiber import cfs_section_props, G_KSI, E_KSI
             pr = cfs_section_props(m.section) or {}

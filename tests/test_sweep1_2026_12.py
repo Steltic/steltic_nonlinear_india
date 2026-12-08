@@ -1,8 +1,20 @@
 """NL sweep 1 (2026-12, IS 800:2026 golds Ex1-Ex10): engine fixes found by running every building through pushover, NLRHA
 and the DDM."""
 import json
+import os
+
+import pytest
 
 from nlrha import india_authority as IA
+from snl import is800 as ED
+
+
+@pytest.fixture(autouse=True)
+def _reset_edition():
+    """Loading a 2026 job sets the process-wide IS 800 edition: put the default back for the tests that follow."""
+    ED.set_edition(ED.DEFAULT)
+    yield
+    ED.set_edition(ED.DEFAULT)
 
 
 def _snap(tmp_path, **kw):
@@ -159,3 +171,42 @@ def test_the_report_explains_a_control_level_below_the_top():
     t = control_note(dict(control=dict(level=1, z=5000.0 / 25.4, is_top=False, phi={1: 1.0, 2: 0.1}),
                           pattern=dict(mode=2)))
     assert "level 1 (z = 5000 mm)" in t and "0.10" in t and "column chord" in t
+
+
+# ============================================ NL-41 released columns: rigid pin springs in N-mm, minor-axis releases
+def test_pin_springs_scale_with_the_member_in_n_mm(monkeypatch):
+    """K_ROT 1e10 is rigid in kip-in, not in N-mm: an IN_Ex6 WPB320 column's 4 E I / L is 4.1e10 N-mm/rad."""
+    from types import SimpleNamespace as NS
+    from steltic_ddm import model_gmnia as MG
+    made = []
+    monkeypatch.setattr(MG, "ops", NS(uniaxialMaterial=lambda *a: made.append(a)))
+    bld = NS(E=200000.0, next_mat=500)
+    g = NS(_fibre_units="N-mm", builder=bld)
+    m = NS(section="WPB320X300X97.64")
+    mt, mr = MG.GMNIAModel._pin_mats(g, m, 4500.0)
+    assert (mt, mr) == (500, 501) and made[1][2] >= 1e3 * 4 * 200000.0 * 2.0e8 / 4500.0
+    assert MG.GMNIAModel._pin_mats(NS(_fibre_units="kip-in", builder=bld), m, 177.0) == (1, 2)
+
+
+EX6 = os.environ.get("STELTIC_SWEEP_EX6", "C:/Users/mikea/india/india_ws/runs_2026/nl_s1/"
+                                          "IN_Ex6_OMRF_warehouse_mezzanine_Hyderabad")
+ENGINE = os.environ.get("STELTIC_ENGINE_DIR")
+
+
+def test_ex6_gmnia_periods_match_the_hr_model_with_weak_axis_base_pins():
+    """IN_Ex6 2026: fixed bases pinned about the column weak axis (-releasey on 20 columns). GMNIA T1 1.30 s
+    against HR 0.963 s before NL-41 (transfer gate failed), now within 1 %."""
+    import contextlib, io, math
+    if not (ENGINE and os.path.isdir(EX6)):
+        pytest.skip("IN_Ex6 sweep copy or STELTIC_ENGINE_DIR not available")
+    from steltic_ddm import ingest
+    from steltic_ddm.model_gmnia import GMNIAModel
+    import openseespy.opensees as ops
+    with contextlib.redirect_stdout(io.StringIO()):
+        nm = ingest.load_package(EX6, ENGINE)
+        g = GMNIAModel(nm, nm.cfg, nsub=(2, 2, 2), elastic=True, residual="none", out_of_plumb=(None, 0.0), bow=0.0,
+                       brace_bow=0.0)
+        g.build(with_mass=True)
+        ops.constraints("Transformation"); ops.numberer("RCM"); ops.system("UmfPack")
+        w2 = ops.eigen("-genBandArpack", 1)
+    assert 2 * math.pi / math.sqrt(w2[0]) == pytest.approx(0.9629, rel=0.01)
