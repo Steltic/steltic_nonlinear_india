@@ -37,7 +37,7 @@ export MPLBACKEND=Agg
 PY="${PY:-python3}"
 STEPS="${STEPS:-pushover nlrha ddm}"
 REV="${NL_REV:-$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || true)}"; REV="${REV:-unknown}"
-DDM_CODE="NL-26"            # bump when a commit changes DDM results; stale DDM markers are re-run
+DDM_CODE="NL-46"            # bump when a commit changes DDM results; stale DDM markers are re-run (NL-46: sweep 1, PR #25-#32)
 STOP="$GOLD_NL/STOP_BATCH"
 SKIPF="$GOLD_NL/SKIP_JOBS"
 

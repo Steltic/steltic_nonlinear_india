@@ -358,3 +358,25 @@ def test_a_stored_ceiling_run_is_not_reclassified_as_a_runaway():
 def test_the_ceiling_termination_has_public_words():
     from snl import public_text
     assert "ceiling" in public_text.TERM_WORDS["lambda_ceiling"]
+
+
+# ------------------------------------------------------------------------------------------- NL-46 interior moments
+def test_interior_peaks_reproduce_the_beam_formulas():
+    from steltic_ddm.india_checks import interior_peaks
+    L, w = 6000.0, 2.0
+    z = [0.0] * 12
+    ss_z = list(z); ss_z[2] = ss_z[8] = w * L / 2                       # simply supported, load along local z
+    assert interior_peaks(ss_z, L)[0] == pytest.approx(w * L * L / 8)
+    ff_z = list(z); ff_z[2] = ff_z[8] = w * L / 2; ff_z[4], ff_z[10] = -w * L * L / 12, w * L * L / 12
+    assert interior_peaks(ff_z, L)[0] == pytest.approx(w * L * L / 24)
+    pr_y = list(z); pr_y[1], pr_y[7], pr_y[5] = 5 * w * L / 8, 3 * w * L / 8, w * L * L / 8   # propped, local y
+    assert interior_peaks(pr_y, L)[1] == pytest.approx(9 * w * L * L / 128)
+    col = list(z); col[1], col[7], col[5], col[11] = 1000.0, -1000.0, 2e6, 4e6                # no span load
+    assert interior_peaks(col, L) == (0.0, 0.0)
+    assert interior_peaks(ss_z, 0.0) == (0.0, 0.0)
+
+
+def test_the_batch_refreshes_ddm_results_of_this_sweep():
+    import re
+    src = open(os.path.join(os.path.dirname(__file__), "..", "scripts", "run_gold_batch.sh"), encoding="utf-8").read()
+    assert re.search(r'^DDM_CODE="NL-46"', src, re.M)

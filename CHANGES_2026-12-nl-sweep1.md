@@ -109,3 +109,15 @@ re-run, no re-design (a building that correctly fails an analysis is reported as
   sweep stops with termination `lambda_ceiling` -> NO_LIMIT_POINT ("the structure carries more than 10 x this
   combination"). The stored-results re-check (`cli._stored_runaway_index` / `reclassify_stored_run`) uses the same
   rule. Ex8: both runs NO_LIMIT_POINT at lambda 10.03, no solver failures, gate complete.
+
+## NL-46 -- interior member moments; DDM_CODE bumped (PR #32)
+
+* Final pass, IN_Ex9: the gravity gate failed on roof rafter 64 (WPB360X370X197.66, 1.5DL+1.5LL+1.5SL) at 0.940.
+  `member_forces` took each member's moment at its sub-element ENDS only; with the DDM's 2 beam sub-elements an
+  interior sagging peak was missed (309.8 against the HR 329.5 kN-m; the HR samples 11 stations, nseg = 10). The
+  blanket P-Delta of the gate before NL-43 (+2 %) had hidden it. `interior_peaks` adds each sub-element's interior
+  extremum under its uniform load (the parabola through the end forces, x* = -V_i / w; exact for simply supported,
+  fixed-fixed and propped spans). Gates with nsub (2,2,4): Ex9 worst 1.019, Ex4 0.995, Ex1 1.009, Ex10 1.000. The
+  same forces feed the B-1.2 check at lambda = 1, which could read low the same way (unconservative).
+* `scripts/run_gold_batch.sh` DDM_CODE "NL-26" -> "NL-46": PRs #25-#31 changed DDM results without bumping it, so the
+  final pass kept every earlier DDM (Ex2 "ddm already done", no refresh queued).
