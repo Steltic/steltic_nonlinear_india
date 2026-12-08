@@ -27,14 +27,14 @@ MAX_TURNS = 80
 IS_NL_STATEMENT = ("IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; "
                    "results are for information.")
 
-SYSTEM = """You are the independent structural reviewer for a steel building designed to IS 800:2007 and IS 1893 (Part 1):2016 by HR Steel (steltic_india) and run through the three nonlinear analyses of steltic_nonlinear_india: a pushover (nonlinear static; target displacement against the IS 1893 elastic spectrum), the nonlinear response-history analysis (IS 1893 7.7.4) at the elastic DBE = (Z/2)·I·Sa/g and MCE = Z·I·Sa/g (never divided by R), and the DDM system-capacity (GMNIA) check. You are handed the run's measured results as an EVIDENCE document.
+SYSTEM = """You are the independent structural reviewer for a steel building designed to {IS800} and IS 1893 (Part 1):2016 by HR Steel (steltic_india) and run through the three nonlinear analyses of steltic_nonlinear_india: a pushover (nonlinear static; target displacement against the IS 1893 elastic spectrum), the nonlinear response-history analysis (IS 1893 7.7.4) at the elastic DBE = (Z/2)·I·Sa/g and MCE = Z·I·Sa/g (never divided by R), and the DDM system-capacity (GMNIA) check. You are handed the run's measured results as an EVIDENCE document.
 
 IS standards only: there is no foreign design basis. IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; results are for information. So the review reports response quantities and margins against IS reference values and gives NO pass/fail verdict for a nonlinear result: never write ACCEPTABLE, NOT ACCEPTABLE, PASS or FAIL for the pushover or the NLRHA, and never import ASCE 7 Chapter 16, ASCE 41 or AISC 341 / 342 / 358 limits (drift x 2, IO / LS / CP, unacceptable-response counts, Risk Category) as India criteria.
 
 Write the review as Markdown with these sections, in this order:
 1. **Summary** -- one paragraph that starts with the sentence "IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; results are for information." and then says what the analyses show and how the response compares with the IS reference values.
 2. **What the run measured** -- the numbers that matter, each attributed to its analysis and hazard level.
-3. **Response-history results (DBE and MCE)** -- per level: suite mean and peak storey drift (with, for comparison only, IS 1893 7.11.1.1's 0.004 h, which limits the LINEAR analysis under VB), base shear against VB and the elastic Sa(T1)·W, ductility demand, member chord rotations against the IS 800 Section 12 joint-rotation capacity for the system (0.02 / 0.04 rad, reference only), column axial force against IS 800 7.1.2 Pd (information), records that did not converge.
+3. **Response-history results (DBE and MCE)** -- per level: suite mean and peak storey drift (with, for comparison only, IS 1893 7.11.1.1's 0.004 h, which limits the LINEAR analysis under VB), base shear against VB and the elastic Sa(T1)·W, ductility demand, member chord rotations against the IS 800 joint-rotation capacity for the system (Section 12 of IS 800:2007, Section 18 of IS 800:2026 -- 0.02 / 0.04 rad, reference only; IS 800:2026 states none for OMF, NDF and EBF), column axial force against the IS 800 Pd (7.1.2 / 14.1.2, information), records that did not converge.
 4. **Pushover** -- capacity curve, Vmax / VB, mechanism, target displacement at IS-DBE and IS-MCE and whether it was reached, the descending branch.
 5. **DDM system capacity** -- governing combination (IS 800 Table 4 / the package's load_plan), lambda_u, the IS 800 B-1.2 section check at lambda = 1, the gravity transfer gate.
 6. **Design basis and the design criteria draft** -- consistency between the linear design (zone, Z, I, R, soil type, VB, W, Ta) and what the nonlinear analyses used; gaps to close in the design-criteria document.
@@ -135,6 +135,8 @@ def gather(job: str) -> dict:
     India package shapes (steltic_nonlinear_india): nlrha/nlrha_package.json is the index of the DBE / MCE levels
     (nlrha/<LEVEL>/nlrha_package.json holds each level's response summary), the pushover and DDM packages carry
     response quantities only (verdict None, D7), the linear design basis is seismic_calc.json / load_plan.json."""
+    from snl import is800 as _ED
+    _ED.use_job(job)                                  # the IS 800 edition of the HR package
     job = os.path.abspath(job)
     ev: dict = {"job": os.path.basename(job), "jurisdiction": "india", "statement": IS_NL_STATEMENT, "files": {}}
     for rel in ("snl_summary.json", "snl_run.json", "nlrha/nlrha_package.json", "pushover/pushover_package.json", "ddm_results.json",
@@ -334,7 +336,7 @@ def run(job: str, focus: str = "", use_standards: bool = True, max_searches: int
     else:
         em.event(type="status", text="asking %s (%s)" % (conn["model"], "standards search off" if not searching
                  else ("up to %d standards searches" % budget) if budget else "standards searches as needed"))
-        sys_msg = SYSTEM
+        sys_msg = system_prompt()
         if searching:
             sys_msg += "\nDOCUMENTS IN THE CORPUS -- " + corpus_line + (
                 "\nYou may make at most %d searches (a search for an ABSENT document is not counted, and is wasted)." % budget
@@ -398,6 +400,31 @@ def _f(x, n=2):
 _DOC_TITLE = {"IS1893": "IS 1893 (Part 1):2016", "IS800": "IS 800:2007", "IS18168": "IS 18168:2023", "IS2062": "IS 2062 (Part 1):2025"}
 
 
+def _doc_title(key: str) -> str:
+    """The document title; IS 800 in the edition of the HR package (snl/is800.py)."""
+    if key == "IS800":
+        from snl import is800 as _ED
+        return _ED.label()
+    return _DOC_TITLE.get(key, key)
+
+
+def system_prompt() -> str:
+    """SYSTEM with the IS 800 edition of the job: an IS 800:2026 package points the model at IS_800_2026 and the
+    Section 18 clauses (the retrieval policy's 2007 examples are restated for it)."""
+    from snl import is800 as _ED
+    out = SYSTEM.replace("{IS800}", _ED.label())
+    if _ED.fourth():
+        out = out.replace("(Table 4) and the Section 12 joint-rotation capacities are IS 800:2007;",
+                          "(Table 4) and the Section 18 joint-rotation capacities are IS 800:2026 (this building's edition);")
+        out = out.replace('"document":"IS800","query":"12.8.1","purpose":"SCBF joint-rotation capacity (reference only)"',
+                          '"document":"IS800","query":"18.8.1","purpose":"SCBF joint-rotation capacity (reference only)"')
+        out += ("\n\nTHIS BUILDING IS DESIGNED TO IS 800:2026 (the fourth revision): document IS800 is IS_800_2026 here. "
+                "Use its clause numbers (11 analysis, 13-16 members, 17 connections, 18 seismic, Annex B), not the 2007 ones. "
+                "The nonlinear analyses are optional under IS 800:2026 (11.1.1, Annex B); the Annex B-1.1 scope is "
+                "information and never a precondition (owner ruling).")
+    return out
+
+
 def _ref_clause(ev: dict) -> tuple:
     """(document key, clause, words) of the IS joint-rotation reference for this system, from the evidence."""
     nl = ev.get("nlrha") or {}
@@ -409,7 +436,8 @@ def _ref_clause(ev: dict) -> tuple:
         m = re.search(r"(IS\s*18168|IS\s*800)[^0-9]*(?:\d{4}\s+)?(\d+(?:\.\d+)+)", str(r.get("clause") or ""))
         if m:
             return ("IS18168" if "18168" in m.group(1) else "IS800"), m.group(2), str(r.get("what") or "joint rotation")
-    return "IS800", "12.11.1", "joint rotation"
+    from snl import is800 as _ED
+    return "IS800", _ED.clause("smf"), "joint rotation"
 
 
 def mock_review(ev: dict, focus: str = "", search=None) -> str:
@@ -423,7 +451,7 @@ def mock_review(ev: dict, focus: str = "", search=None) -> str:
             (rcl, {"query": "inelastic deformation corresponding to a joint rotation radians", "document": rdoc, "clause": rcl}))
     cite = {}
     for key, args in asks:
-        title = _DOC_TITLE.get(args["document"], args["document"])
+        title = _doc_title(args["document"])
         if search:
             txt = search(args)
             m = re.search(r"\[1\] (\S+) (\S+)(?: p\. (\S+))?", txt)

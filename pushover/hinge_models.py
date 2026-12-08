@@ -257,9 +257,15 @@ def _hss_outside_and_tdes(section: str):
     return max(B, H), tdes
 
 
+def _ed_curve() -> str:
+    from snl import is800 as ED
+    return ED.cite("curve") + (" (Table 8 values)" if ED.fourth() else "")
+
+
 def brace_spec(section: str, L_in: float, prm: dict, india: dict | None = None) -> BraceSpec:
     """Brace backbone. `india` = {"fye_MPa", "hollow_forming"} switches the strengths to IS 2062 fy (x EOR factor,
-    default 1.0) with Pye = A·fye and Pcr = A·chi·fye on the IS 800 7.1.2.1 curve (no AISC E3, no Ry, no 1.14)."""
+    default 1.0) with Pye = A·fye and Pcr = A·chi·fye on the IS 800 curve (2007 7.1.2.1; 2026 the Table 8 values of
+    14.1.2.1; no AISC E3, no Ry, no 1.14)."""
     p = SDB.props(section); bp = prm["brace_axial"]
     A, r = p["A"], min(p["rx"], p["ry"])
     # third wave: an IS 808 angle buckles about its weakest (v-v) axis; review L1: angles only, and only a real
@@ -330,7 +336,7 @@ def brace_spec(section: str, L_in: float, prm: dict, india: dict | None = None) 
     def mix(key): return _g(cK, key) + w * (_g(cS, key) - _g(cK, key))
     tp = bp["tension"]
     flags = ["brace post-buckling backbone SHAPE is a literature placeholder (deformation multiples); strengths: %s"
-             % ("IS 2062 fy / IS 800 7.1.2.1 curve" if india else "AISC placeholder"),
+             % (("IS 2062 fy / %s curve" % _ed_curve()) if india else "AISC placeholder"),
              "tube local slenderness (b/t) not checked"]
     return BraceSpec("brace", section, L_in, A, r, KLr, Fye, Pye, Pcre, dT, dc,
                      a_c=mix("a_over_dc") * dc, b_c=mix("b_over_dc") * dc, c_c=mix("c"),

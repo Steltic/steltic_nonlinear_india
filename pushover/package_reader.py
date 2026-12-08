@@ -334,6 +334,8 @@ def read_basis(root: Path, calc: dict) -> DesignBasis:
 # --------------------------------------------------------------------------- entry point
 def load(path: str | os.PathLike, apply_is_mass: bool = True) -> Package:
     root = locate(path)
+    from snl import is800 as _ED
+    _ED.use_job(root)                            # the IS 800 edition of the HR package (2007 / 2026) for this run
     files = {"model": root / "model_opensees.py",
              "schedule": root / "design" / "member_schedule.csv",
              "calc": root / "design" / "calc_package.json",

@@ -5,15 +5,21 @@ One source of steel strength for the pushover, the NLRHA and the DDM:
     (values transcribed from the PDF, Table 3 rows i-xi);
   * expected-strength factor: an EOR input (nl_plan.material.expected_strength_factor), default 1.0 = nominal.
     IS 800 has no Ry; IS 18168:2023 Table 1 gives Ry for capacity design only (reported, not applied by default);
-  * compression capacity: IS 800:2007 7.1.2 Pd = A·fcd, fcd = chi·fy/gamma_m0, buckling class from Table 10,
-    imperfection factor alpha from Table 7, gamma_m0 = 1.10 (Table 5);
-  * section capacities for the IS 800 Annex B-1.2 check (Sections 6, 7 (section), 8.2.1, 8.4, 9.3.1).
+  * compression capacity: IS 800 Pd = A·fcd, fcd = chi·fy/gamma_m0, buckling class from Table 10, imperfection factor
+    alpha from Table 7, gamma_m0 = 1.10 (Table 5) -- 7.1.2 in IS 800:2007; 14.1.2 in IS 800:2026 (class a0, the fy > 420
+    MPa rows of Table 10, and the published 14.1.2.1 radical, as steltic_india india_is800_2026);
+  * section capacities for the IS 800 Annex B-1.2 check (2007: Sections 6, 7 (section), 8.2.1, 8.4, 9.3.1; 2026: 13, 14,
+    15.2.1.2, 15.4, 16.3.1).
+
+The edition is the HR package's (snl/is800.py); IS 800:2007 results are unchanged by the 2026 path.
 
 Section properties come from pushover.sections_db (IS 808 / IS 1161 rows, stored in inch units) and are converted
 back to mm here. Nothing in this module is an acceptance criterion for nonlinear analysis (owner ruling D7).
 """
 from __future__ import annotations
 import math
+
+from snl import is800 as ED
 
 MM_PER_IN = 25.4
 E_MPA = 200000.0
@@ -35,8 +41,8 @@ IS2062_TABLE3_REH = {
 }
 IS2062_CITE = "IS 2062 (Part 1):2025 Table 3 (ReH by thickness band)"
 
-# IS 800:2007 Table 7 imperfection factor alpha
-ALPHA = {"a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}
+# IS 800 Table 7 imperfection factor alpha (class a0 is IS 800:2026 only)
+ALPHA = {"a0": 0.13, "a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}
 
 # IS 18168:2023 Table 1 material strength uncertainty factors (reference; capacity design only)
 IS18168_RY = {"E250": 1.4, "E275": 1.4, "E300": 1.3, "E350": 1.2}
@@ -336,8 +342,10 @@ def fy_for_member(section: str, role: str | None = None, plan: dict | None = Non
                 ry_is18168_reference=IS18168_RY.get(glab))
 
 
-def buckling_classes(sp: dict, hollow_forming: str = "hot_rolled") -> dict:
-    """IS 800 Table 10 buckling class about z-z (major) and y-y (minor)."""
+def buckling_classes(sp: dict, hollow_forming: str = "hot_rolled", fy_MPa: float | None = None) -> dict:
+    """IS 800 Table 10 buckling class about z-z (major) and y-y (minor), in the current edition."""
+    if ED.fourth():
+        return buckling_classes_2026(sp, hollow_forming, fy_MPa)
     if sp.get("box"):
         # Table 10 welded box: 'generally b'; thick welds and b/tf < 30: c -- the conservative row c for every built-up
         # box, as steltic_india india_is800 does (WP6-fix)
@@ -363,18 +371,66 @@ def buckling_classes(sp: dict, hollow_forming: str = "hot_rolled") -> dict:
     return {"zz": "d", "yy": "d", "basis": "Table 10 rolled I, tf>100"}
 
 
-def chi(lam: float, cls: str) -> float:
-    """IS 800 7.1.2.1 stress reduction factor chi for non-dimensional slenderness lam."""
+def buckling_classes_2026(sp: dict, hollow_forming: str = "hot_rolled", fy_MPa: float | None = None) -> dict:
+    """IS 800:2026 Table 10, as steltic_india india_is800_2026.buckling_curve: the fy > 420 MPa rows move rolled I,
+    hot-finished hollow sections and angles one class up (a0 the highest); cold-formed hollow sections are class c;
+    a welded box is c only when b/tf and d/tw are both below 30 (else b)."""
+    high = bool(fy_MPa and float(fy_MPa) > 420.0)
+    tag = " (fy > 420 MPa rows)" if high else ""
+    if sp.get("box"):
+        bt, dt = (sp.get("bf") or 0.0) / (sp.get("tf") or 1.0), (sp.get("d") or 0.0) / (sp.get("tw") or 1.0)
+        c = "c" if bt < 30.0 and dt < 30.0 else "b"
+        return {"zz": c, "yy": c, "basis": "IS 800:2026 Table 10 welded box (b/tf %.1f, d/tw %.1f: %s)" % (bt, dt, c)}
+    if sp.get("welded_i"):
+        if (sp.get("tf") or 0.0) <= 40.0:
+            return {"zz": "b", "yy": "c", "basis": "IS 800:2026 Table 10 welded I-section, tf<=40"}
+        return {"zz": "c", "yy": "d", "basis": "IS 800:2026 Table 10 welded I-section, tf>40"}
+    if sp.get("tube"):
+        if str(hollow_forming).lower().startswith("hot"):
+            c = "a0" if high else "a"
+        else:
+            c = "c"
+        return {"zz": c, "yy": c, "basis": "IS 800:2026 Table 10 hollow section, %s%s" % (hollow_forming, tag)}
+    typ = str(sp.get("type") or "").upper()
+    if typ in ("ISA", "DOUBLE_ANGLE"):
+        c = "a" if high else "b"
+        return {"zz": c, "yy": c, "basis": "IS 800:2026 Table 10 rolled angle%s" % tag}
+    if typ in ("MC", "LC", "JC", "SC", "MPC", "ISLC", "ISMC") or typ.endswith("C") and typ not in ("NPB", "WPB"):
+        return {"zz": "c", "yy": "c", "basis": "IS 800:2026 Table 10 channel"}
+    h, b, tf = sp.get("d") or 0.0, sp.get("bf") or 1.0, sp.get("tf") or 0.0
+    if h / b > 1.2 and tf <= 40.0:
+        zz, yy = ("a0", "a") if high else ("a", "b")
+        return {"zz": zz, "yy": yy, "basis": "IS 800:2026 Table 10 rolled I, h/bf>1.2, tf<=40%s" % tag}
+    if h / b > 1.2 or tf <= 100.0:
+        zz, yy = ("a", "b") if high else ("b", "c")
+        return {"zz": zz, "yy": yy, "basis": "IS 800:2026 Table 10 rolled I, %s%s" % (
+            "h/bf>1.2, 40<tf<=100" if h / b > 1.2 else "h/bf<=1.2, tf<=100", tag)}
+    c = "c" if high else "d"
+    return {"zz": c, "yy": c, "basis": "IS 800:2026 Table 10 rolled I, tf>100%s" % tag}
+
+
+CURVE_BASIS_2026 = ("IS 800:2026 14.1.2.1 as printed (a plus under the radical); its lower resistance governs over "
+                    "Table 8 -- the basis steltic_india uses for the fourth-revision design")
+MODEL_CURVE_BASIS_2026 = ("IS 800:2026 Table 8 (the minus radical its values follow); the printed 14.1.2.1 radical, the "
+                          "design basis, would understate the buckling strength of a model brace by up to about 40 %")
+
+
+def chi(lam: float, cls: str, basis: str = "design") -> float:
+    """IS 800 stress reduction factor chi for non-dimensional slenderness lam: 7.1.2.1 (2007). IS 800:2026: basis
+    'design' = the published 14.1.2.1 (plus under the radical; CURVE_BASIS_2026, as the HR design); basis 'model' = the
+    Table 8 values (minus under the radical, as 2007) -- the strength a nonlinear model member is given."""
     a = ALPHA[cls]
     phi = 0.5 * (1.0 + a * (lam - 0.2) + lam * lam)
+    if ED.fourth() and basis == "design":
+        return min(1.0, 1.0 / (phi + math.sqrt(phi * phi + lam * lam)))
     return min(1.0, 1.0 / (phi + math.sqrt(max(phi * phi - lam * lam, 0.0))))
 
 
 def is800_Pd(section: str, L_mm: float, fy_MPa: float = 250.0, K: float = 1.0, gamma_m0: float = GAMMA_M0,
              hollow_forming: str = "hot_rolled") -> dict:
-    """IS 800:2007 7.1.2 design compressive strength Pd (N) = A·chi·fy/gamma_m0, min over both axes."""
+    """IS 800 design compressive strength Pd (N) = A·chi·fy/gamma_m0, min over both axes (7.1.2 / 14.1.2)."""
     sp = section_props_mm(section)
-    cls = buckling_classes(sp, hollow_forming)
+    cls = buckling_classes(sp, hollow_forming, fy_MPa)
     best = None
     for ax, r in (("zz", sp.get("rx")), ("yy", sp.get("ry"))):
         if not r:
@@ -389,14 +445,16 @@ def is800_Pd(section: str, L_mm: float, fy_MPa: float = 250.0, K: float = 1.0, g
         if best is None or Pd < best["Pd_N"]:
             best = row
     best.update(section=sp["label"], A_mm2=sp["A"], fy_MPa=fy_MPa, gamma_m0=gamma_m0, L_mm=float(L_mm), K=K,
-                basis=cls["basis"], cite="IS 800:2007 7.1.2 / 7.1.2.1, Table 7, Table 10, gamma_m0 Table 5")
+                basis=cls["basis"], cite="%s / %s, Table 7, Table 10, gamma_m0 Table 5%s" % (
+                    ED.cite("compression"), ED.clause("curve"), ("; " + CURVE_BASIS_2026) if ED.fourth() else ""))
     return best
 
 
 def brace_strengths(section: str, L_mm: float, fye_MPa: float, K: float = 1.0, hollow_forming: str = "hot_rolled") -> dict:
-    """Brace model strengths (nominal, no partial factor): Pye = A·fye; Pcr = A·chi·fye (IS 800 7.1.2.1 curve)."""
+    """Brace model strengths (nominal, no partial factor): Pye = A·fye; Pcr = A·chi·fye (IS 800 7.1.2.1 / 14.1.2.1
+    curve)."""
     sp = section_props_mm(section)
-    cls = buckling_classes(sp, hollow_forming)
+    cls = buckling_classes(sp, hollow_forming, fye_MPa)
     r = min(v for v in (sp.get("rx"), sp.get("ry")) if v)
     ax = "yy" if r == sp.get("ry") else "zz"
     if sp.get("type") in ("ISA", "DOUBLE_ANGLE") and sp.get("r_min") and sp["r_min"] < 0.99 * r:
@@ -404,21 +462,33 @@ def brace_strengths(section: str, L_mm: float, fye_MPa: float, K: float = 1.0, h
     KLr = K * float(L_mm) / r
     fcc = math.pi ** 2 * E_MPA / KLr ** 2
     lam = math.sqrt(fye_MPa / fcc)
-    c = chi(lam, cls[ax])
+    c = chi(lam, cls[ax], basis="model")
     return dict(section=sp["label"], A_mm2=sp["A"], r_mm=r, KLr=KLr, lam=lam, cls=cls[ax], chi=c,
                 Pye_N=sp["A"] * fye_MPa, Pcr_N=sp["A"] * c * fye_MPa, fye_MPa=fye_MPa,
-                cite="IS 800:2007 7.1.2.1 curve (%s), no gamma_m0 (model strength)" % cls[ax])
+                cite="%s curve (%s), no gamma_m0 (model strength)%s" % (
+                    ED.cite("curve"), cls[ax], ("; " + MODEL_CURVE_BASIS_2026) if ED.fourth() else ""))
 
 
-T2_CITE = "IS 800:2007 Table 2 (Limiting width to thickness ratio), eps = (250/fy)^0.5"
-EFF_CITE = ("IS 800:2007 3.7.2(d): slender (Class 4) cross-section -- effective section by deducting the width of each "
-            "compression plate element in excess of its semi-compact (Class 3) limit of Table 2")
+def t2_cite() -> str:
+    return "%s Table 2 (Limiting width to thickness ratio), eps = (250/fy)^0.5" % ED.label()
+
+
+def eff_cite() -> str:
+    return ("%s %s: slender (Class 4) cross-section -- effective section by deducting the width of each compression "
+            "plate element in excess of its semi-compact (Class 3) limit of Table 2" % (ED.label(), ED.clause("effective")))
+
+
+# Table 2 limits of a welded plate I in major-axis bending: (flange outstand b/tf, web d/tw at mid-depth neutral axis),
+# each (plastic, compact, semi-compact) x eps. IS 800:2026 as steltic_india india_is800_2026.section_class.
+WELDED_I_LIMITS = {"2007": ((8.4, 9.4, 13.6), (84.0, 105.0, 126.0)),
+                   "2026": ((8.7, 9.7, 13.6), (70.0, 80.0, 117.0))}
 
 
 def welded_i_class(section: str, fy_MPa: float) -> dict:
     """NL-33: IS 800 Table 2 class of a welded plate I in major-axis bending (the HR engine's welded rows): flange
     outstand b = bf/2 over tf -- plastic 8.4 eps, compact 9.4 eps, semi-compact 13.6 eps; web d = D - 2 tf over tw with
-    the neutral axis at mid-depth -- 84 / 105 / 126 eps. The worse of the two governs."""
+    the neutral axis at mid-depth -- 84 / 105 / 126 eps (IS 800:2007). IS 800:2026: flange 8.7 / 9.7 / 13.6 eps, web
+    70 / 80 / 117 eps (WELDED_I_LIMITS). The worse of the two governs."""
     sp = section_props_mm(section)
     eps = math.sqrt(250.0 / float(fy_MPa))
     bt = (sp["bf"] / 2.0) / sp["tf"]
@@ -430,10 +500,11 @@ def welded_i_class(section: str, fy_MPa: float) -> dict:
             if r <= L * eps:
                 return name
         return "slender"
-    cf, cw = c(bt, (8.4, 9.4, 13.6)), c(dtw, (84.0, 105.0, 126.0))
+    fl, wl = WELDED_I_LIMITS[ED.edition()]
+    cf, cw = c(bt, fl), c(dtw, wl)
     cls = order[max(order.index(cf), order.index(cw))]
     return dict(section=sp["label"], cls=cls, flange=cf, web=cw, b_tf=round(bt, 2), d_tw=round(dtw, 1), eps=eps,
-                limits=dict(flange=(8.4 * eps, 9.4 * eps, 13.6 * eps), web=(84 * eps, 105 * eps, 126 * eps)), cite=T2_CITE)
+                limits=dict(flange=tuple(x * eps for x in fl), web=tuple(x * eps for x in wl)), cite=t2_cite())
 
 
 def welded_i_effective(section: str, fy_MPa: float) -> dict:
@@ -441,7 +512,10 @@ def welded_i_effective(section: str, fy_MPa: float) -> dict:
     (the HR design of the PEB members): axial -- flange outstands cut to 13.6 eps tf, web to 42 eps tw -> A_eff;
     major-axis bending -- compression flange outstands cut to 13.6 eps tf, web keeps 126 eps tw (the excess deducted from
     the middle of the compression half), elastic modulus about the shifted neutral axis -> Ze_eff (<= Ze); minor axis --
-    both flanges cut -> Ze_eff_minor. The member is then treated as semi-compact with these properties."""
+    both flanges cut -> Ze_eff_minor. The member is then treated as semi-compact with these properties.
+    IS 800:2026: welded_i_effective_2026 (10.8.2(d) uniform-compression widths)."""
+    if ED.fourth():
+        return welded_i_effective_2026(section, fy_MPa)
     sp = section_props_mm(section)
     eps = math.sqrt(250.0 / float(fy_MPa))
     D, B, tw, tf = sp["d"], sp["bf"], sp["tw"], sp["tf"]
@@ -468,7 +542,29 @@ def welded_i_effective(section: str, fy_MPa: float) -> dict:
         Sy_eff = sp["Sy"]
     return dict(section=sp["label"], A_eff_mm2=A_ax, Ze_eff_mm3=Ze_eff, Ze_eff_minor_mm3=Sy_eff, A_gross_mm2=sp["A"],
                 Ze_gross_mm3=sp["Sx"], web_d_mm=d, web_d_eff_axial_mm=d_ax, web_d_eff_bending_mm=d_bd,
-                flange_outstand_eff_mm=b_eff, cite=EFF_CITE)
+                flange_outstand_eff_mm=b_eff, cite=eff_cite())
+
+
+def welded_i_effective_2026(section: str, fy_MPa: float) -> dict:
+    """IS 800:2026 10.8.2(d) effective section of a welded plate I, as steltic_india india_is800_2026
+    (effective_compression_section / supported_moment): the web width beyond 37 eps tw is deducted at mid-depth and the
+    flange tips beyond 13.6 eps tf (each outstand), on both faces -> A_eff, Ix_eff, Iy_eff; the bending moduli are the
+    elastic moduli of that smaller symmetric section, Ze_eff = 2 Ix_eff / D and Ze_eff_minor = 2 Iy_eff / B."""
+    sp = section_props_mm(section)
+    eps = math.sqrt(250.0 / float(fy_MPa))
+    D, B, tw, tf = sp["d"], sp["bf"], sp["tw"], sp["tf"]
+    depth = D - 2.0 * tf
+    web_gap = max(depth - 37.0 * eps * tw, 0.0)
+    flange_gap = max(B - 2.0 * 13.6 * eps * tf, 0.0)
+    A = sp["A"] - tw * web_gap - 2.0 * tf * flange_gap
+    Ix = sp["Ix"] - tw * web_gap ** 3 / 12.0 - 2.0 * flange_gap * (tf ** 3 / 12.0 + tf * ((D - tf) / 2.0) ** 2)
+    Iy = sp["Iy"] - web_gap * tw ** 3 / 12.0 - 2.0 * tf * (B ** 3 - (B - flange_gap) ** 3) / 12.0
+    if min(A, Ix, Iy) <= 0:
+        raise ValueError("IS 800:2026 10.8.2(d): no effective section for %s at fy %s" % (section, fy_MPa))
+    return dict(section=sp["label"], A_eff_mm2=A, Ze_eff_mm3=min(2.0 * Ix / D, sp["Sx"]),
+                Ze_eff_minor_mm3=min(2.0 * Iy / B, sp["Sy"]), A_gross_mm2=sp["A"], Ze_gross_mm3=sp["Sx"], web_d_mm=depth,
+                web_deducted_mm=web_gap, flange_deducted_mm=flange_gap, cite=eff_cite() + " (uniform-compression widths "
+                "on both faces, as steltic_india)")
 
 
 def section_capacity(section: str, fy_MPa: float, gamma_m0: float = GAMMA_M0) -> dict:
@@ -477,7 +573,9 @@ def section_capacity(section: str, fy_MPa: float, gamma_m0: float = GAMMA_M0) ->
     Mdy = Zpy·fy/gamma_m0, Vd = Av·fy/(sqrt(3)·gamma_m0) (8.4.1).
     NL-33, welded plate I (PEB): the IS 800 Table 2 welded class sets beta_b -- semi-compact: Ze (8.2.1.2 beta_b =
     Ze/Zp); slender: the 3.7.2(d) effective section, Nd = A_eff fy/gamma_m0, Mdz = Ze_eff fy/gamma_m0, Mdy =
-    Ze_eff_minor fy/gamma_m0, as the HR design; shear on the web d tw (8.4.1.1 welded)."""
+    Ze_eff_minor fy/gamma_m0, as the HR design; shear on the web d tw (8.4.1.1 welded).
+    IS 800:2026 (13.2, 14, 15.2.1.2, 15.4, 16.3.1): the same capacities with the 2026 Table 2 / 10.8.2(d) section, and
+    Md <= 1.5 Ze fy/gamma_m0 (15.2.1.2, members other than simply supported or cantilever beams)."""
     sp = section_props_mm(section)
     A = sp["A"]
     Zpz = sp.get("Zx") or 0.0
@@ -499,72 +597,28 @@ def section_capacity(section: str, fy_MPa: float, gamma_m0: float = GAMMA_M0) ->
         Av = 2.0 * A / math.pi if str(sp.get("type")).upper() == "CHS" else A * 0.5
     else:
         Av = (sp.get("d") or 0.0) * (sp.get("tw") or 0.0)
+    if ED.fourth():                       # 15.2.1.2: Md shall be less than 1.5 Ze fy / gamma_m0 (frame members)
+        Zpz = min(Zpz, 1.5 * (sp.get("Sx") or Zpz))
+        Zpy = min(Zpy, 1.5 * (sp.get("Sy") or Zpy))
     return dict(section=sp["label"], A=A, Nd_N=A * fy_MPa / gamma_m0, Mdz_Nmm=Zpz * fy_MPa / gamma_m0,
                 Mdy_Nmm=Zpy * fy_MPa / gamma_m0, Vd_N=Av * fy_MPa / (math.sqrt(3.0) * gamma_m0), fy_MPa=fy_MPa,
                 gamma_m0=gamma_m0, section_class=(cls_rec or {}).get("cls"), class_record=cls_rec,
-                cite="IS 800:2007 Annex B-1.2 -> 6.2 (Tdg), 7 (section A·fy/gamma_m0), 8.2.1.2 (Zp·fy/gamma_m0), "
-                     "8.4 (Av·fy/(sqrt3·gamma_m0)), 9.3.1.1 (linear interaction)")
+                is800_edition=ED.edition(), cite=ED.b12_basis())
 
 
 def b12_interaction(N_N: float, Mz_Nmm: float, My_Nmm: float, V_N: float, cap: dict) -> dict:
-    """IS 800 9.3.1.1 conservative linear interaction N/Nd + Mz/Mdz + My/Mdy <= 1 and shear V/Vd (B-1.2)."""
+    """IS 800 conservative linear interaction N/Nd + Mz/Mdz + My/Mdy <= 1 (9.3.1.1 / 16.3.1.1) and shear V/Vd (B-1.2)."""
     terms = dict(N=abs(N_N) / cap["Nd_N"] if cap["Nd_N"] else 0.0,
                  Mz=abs(Mz_Nmm) / cap["Mdz_Nmm"] if cap["Mdz_Nmm"] else 0.0,
                  My=abs(My_Nmm) / cap["Mdy_Nmm"] if cap["Mdy_Nmm"] else 0.0)
     dc = terms["N"] + terms["Mz"] + terms["My"]
     dv = abs(V_N) / cap["Vd_N"] if cap["Vd_N"] else 0.0
     return dict(dc=dc, dc_shear=dv, terms=terms, ok=bool(dc <= 1.0 and dv <= 1.0),
-                clause="IS 800:2007 Annex B-1.2 / 9.3.1.1 / 8.4")
+                clause="%s Annex B-1.2 / %s / %s" % (ED.label(), ED.clause("interaction"), ED.clause("shear")))
 
 
-# ------------------------------------------------------------------ IS 800 §12 / IS 18168 reference deformation capacities
+# ------------------------------------------------------------------ IS 800 §12 / §18 / IS 18168 reference deformation capacities
 def reference_rotation(system: str | None) -> dict:
-    """IS 800 §12 joint-rotation capacity for the SFRS (a REFERENCE value, not an acceptance limit — D7).
-
-    A combined system ("SMRF+SCBF", "OMRF+OCBF") gives the refs of every part; `value` is the smallest of them
-    (the conservative reference for a member whose frame is not identified) and `parts` keeps each one (NL-8)."""
-    s = str(system or "").upper()
-    import re as _re
-    parts = [x.strip() for x in _re.split(r"\s*[+/&]\s*|\s+AND\s+", s) if x.strip()]
-    if len(parts) > 1:
-        subs = [_reference_rotation_one(x) for x in parts]
-        refs, seen = [], set()
-        for sub in subs:
-            for r in sub.get("refs") or []:
-                k = (r.get("clause"), r.get("value"))
-                if k not in seen:
-                    seen.add(k); refs.append(r)
-        vals = [x["value"] for x in subs if x.get("value") is not None]
-        return dict(value=(min(vals) if vals else None), system=s, refs=refs,
-                    parts={p_: x.get("value") for p_, x in zip(parts, subs)},
-                    note="combined system: each part's IS 800 Section 12 reference; value = the smallest")
-    return _reference_rotation_one(s)
-
-
-def _reference_rotation_one(system: str | None) -> dict:
-    s = str(system or "").upper()
-    rows = []
-    if "EBF" in s or "ECCENTRIC" in s:
-        rows.append(dict(value=0.08, what="link rotation angle", clause="IS 18168:2023 12.3.3.1",
-                         quote="The link rotation angle shall not exceed 0.08 rad."))
-        return dict(value=None, system=s, refs=rows,
-                    note="IS 800 12.9: EBF 'in accordance with specialist literature'; IS 18168 link value shown")
-    if "SMF" in s or "SMRF" in s or "SPECIAL MOMENT" in s:
-        rows.append(dict(value=0.04, what="joint rotation", clause="IS 800:2007 12.11.1",
-                         quote="withstand inelastic deformation corresponding to a joint rotation of 0.04 radians"))
-        rows.append(dict(value=0.04, what="storey drift angle (connections)", clause="IS 18168:2023 12.1.3.2",
-                         quote="connections accommodate storey drift angle 0.04 rad"))
-        return dict(value=0.04, system=s, refs=rows)
-    if "SCBF" in s or "SPECIAL CONC" in s or "SBF" in s:
-        rows.append(dict(value=0.04, what="joint rotation", clause="IS 800:2007 12.8.1",
-                         quote="joint rotation of at least 0.04 radians without degradation"))
-        return dict(value=0.04, system=s, refs=rows)
-    if "OCBF" in s or "OBF" in s or "ORDINARY CONC" in s:
-        rows.append(dict(value=0.02, what="joint rotation", clause="IS 800:2007 12.7.1",
-                         quote="joint rotation of at least 0.02 radians without degradation"))
-        return dict(value=0.02, system=s, refs=rows)
-    if "OMF" in s or "OMRF" in s or "ORDINARY MOMENT" in s or "PORTAL" in s:
-        rows.append(dict(value=0.02, what="joint rotation", clause="IS 800:2007 12.10.1",
-                         quote="joint rotation of 0.02 radians without degradation in strength"))
-        return dict(value=0.02, system=s, refs=rows)
-    return dict(value=None, system=s, refs=[], note="system not mapped to an IS 800 §12 frame type")
+    """IS 800 joint-rotation capacity for the SFRS (a REFERENCE value, not an acceptance limit -- D7): Section 12 in
+    IS 800:2007, Section 18 in IS 800:2026 (no value for OMF, NDF or EBF there). See snl.is800.reference_rotation."""
+    return ED.reference_rotation(system)

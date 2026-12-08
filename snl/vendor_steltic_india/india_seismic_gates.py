@@ -26,6 +26,8 @@ import math
 import os
 import re
 
+from is800_edition import design_edition
+
 # ---------------------------------------------------------------------------
 # Table 9 (with Amd 2) -- steel rows only.  R values read from the PDF p.20.
 # ---------------------------------------------------------------------------
@@ -57,6 +59,17 @@ TABLE9_STEEL = {
 }
 TABLE9_NOTE1_CITE = ("IS 1893 (Part 1):2016 Table 9 Note 1 as amended by Amd 2 (2020): "
                      "'Structures in Seismic Zones III, IV and V shall be designed to be ductile'")
+
+
+def _response_rows(cfg):
+    if design_edition(cfg) != "2026":
+        return TABLE9_STEEL
+    return {
+        **TABLE9_STEEL,
+        "steel_omrf": {"R": 4.0, "row": "IS 800:2026 18.3.3 (OMF detailed to 18.10)"},
+        "ordinary_ebf": {"R": 4.5, "row": "IS 800:2026 18.3.2 (OEBF)"},
+        "nonductile": {"R": 1.5, "row": "IS 800:2026 18.3.4 (NDF)"},
+    }
 
 # Systems with no IS 1893 Table 9 / IS 800 Section 12 / IS 18168 basis (owner ruling D3).
 NO_IS_BASIS = {
@@ -203,14 +216,22 @@ def system_text(cfg) -> str:
     return " + ".join(str(p) for p in parts if p)
 
 
-def parse_systems(text, *, imf_as_smrf=False) -> list:
+def parse_systems(text, *, imf_as_smrf=False, fourth_revision=False) -> list:
     """Canonical Table 9 keys (or 'nobasis:<x>') named in a system string."""
     t = " " + re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()) + " "
     found = []
+    if fourth_revision:
+        t, n = re.subn(r"\boebf\b|\bordinary eccentric(?:ally)?(?: braced?)?(?: frames?)?", " ", t)
+        if n:
+            found.append("ordinary_ebf")
+        t, n = re.subn(r"\bndf\b|\bnon ?ductile(?: frames?)?", " ", t)
+        if n:
+            found.append("nonductile")
+        t = re.sub(r"\bsebf\b|\bspecial eccentric(?:ally)?(?: braced?)?(?: frames?)?", " ebf ", t)
     for rx, canon in _TOKEN_MAP:
         if re.search(rx, t):
             if canon == "imf":
-                canon = "steel_smrf" if imf_as_smrf else "steel_omrf"
+                canon = "steel_smrf" if imf_as_smrf else ("nobasis:imf" if fourth_revision else "steel_omrf")
             if canon == "obf" and "sbf_concentric" in found and not re.search(r"\bocbf\b|\bobf\b|ordinary", t):
                 continue                                   # 'SCBF' also matched the bare \bcbf\b rule
             if canon not in found:
@@ -229,19 +250,22 @@ def resolve_system_R(cfg) -> dict:
     cfg = cfg or {}
     txt = system_text(cfg)
     imf = bool(cfg.get("imf_as_smrf"))
-    comps = parse_systems(txt, imf_as_smrf=imf)
-    rows = [TABLE9_STEEL[c] for c in comps if c in TABLE9_STEEL]
+    fourth = design_edition(cfg) == "2026"
+    table = _response_rows(cfg)
+    basis_name = "IS 800:2026 18.3 / IS 1893 Table 9" if fourth else "IS 1893 Table 9"
+    comps = parse_systems(txt, imf_as_smrf=imf, fourth_revision=fourth)
+    rows = [table[c] for c in comps if c in table]
     nob = [c.split(":", 1)[1] for c in comps if c.startswith("nobasis:")]
     R = min((r["R"] for r in rows), default=None)
     _, ss = _summary(cfg)
     out = {"system_text": txt, "components": comps, "table9_rows": [r["row"] for r in rows],
-           "R_table9": R, "no_basis": nob,
+           "R_table9": R, "R_code": R, "basis": basis_name, "no_basis": nob,
            "cite": "; ".join("%s R = %.1f" % (r["row"], r["R"]) for r in rows) or None,
            "errors": []}
     for d in ("x", "y"):
         dsys = cfg.get("system_" + d)
-        dcomps = parse_systems(dsys, imf_as_smrf=imf) if dsys else comps
-        drows = [TABLE9_STEEL[c] for c in dcomps if c in TABLE9_STEEL]
+        dcomps = parse_systems(dsys, imf_as_smrf=imf, fourth_revision=fourth) if dsys else comps
+        drows = [table[c] for c in dcomps if c in table]
         Rt = min((r["R"] for r in drows), default=R)
         decl = None
         for src in (cfg, _seis(cfg), ss):
@@ -249,14 +273,28 @@ def resolve_system_R(cfg) -> dict:
             if v is not None:
                 decl = v
                 break
-        use, basis = R, "min over components (Table 9)"
+        use, basis = R, "min over components (%s)" % (basis_name if fourth else "Table 9")
+        if fourth and Rt is not None:
+            # owner ruling R7 (Dec 2026): on the 2026 path R is resolved per direction from 18.3 for that direction's
+            # system (system_x / system_y, else the minimum over the components); a lower declared R (a 2007 Table 9
+            # value) is superseded and reported, a higher one is refused below.  cfg['R_declared_governs'] keeps it.
+            use = Rt
+            basis = "%s value for the %s-direction system %s (owner ruling R7)" % (basis_name, d.upper(),
+                                                                                  "/".join(dcomps) or "?")
+            if decl is not None and decl < Rt - 1e-9 and not cfg.get("R_declared_governs"):
+                basis += "; declared R_%s = %.2f superseded" % (d, decl)
+                out["R_%s_superseded" % d] = decl
+                decl = None
         if decl is not None:
             if Rt is not None and decl > Rt + 1e-9:
-                out["errors"].append("R_%s = %.2f exceeds the IS 1893 Table 9 value %.2f for the %s-direction system %s"
-                                     % (d, decl, Rt, d.upper(), "/".join(dcomps) or "?"))
-                use, basis = Rt, "declared R_%s refused (> Table 9); Table 9 value of the %s-direction system" % (d, d.upper())
+                out["errors"].append("R_%s = %.2f exceeds the %s value %.2f for the %s-direction system %s"
+                                     % (d, decl, basis_name, Rt, d.upper(), "/".join(dcomps) or "?"))
+                use, basis = Rt, "declared R_%s refused; %s value of the %s-direction system" % (d, basis_name, d.upper())
+            elif fourth and decl <= 0:
+                out["errors"].append("R_%s must be positive." % d)
+                use, basis = Rt, basis_name
             else:
-                use, basis = decl, "declared R_%s (<= Table 9 %s for %s)" % (d, Rt, "/".join(dcomps) or "?")
+                use, basis = decl, "declared R_%s (<= %s %s for %s)" % (d, basis_name if fourth else "Table 9", Rt, "/".join(dcomps) or "?")
         out["R_" + d] = use
         out["R_%s_table9" % d] = Rt
         out["R_%s_declared" % d] = decl
@@ -321,7 +359,8 @@ def resolve_R(cfg) -> dict:
     flags = table9_system_flags(cfg)
     sysr = resolve_system_R(cfg)
     return {"R": declared_R(cfg), "source": src, "cite": cite, "raw_source": _norm(src),
-            "R_table9": sysr["R_table9"], "components": sysr["components"],
+            "R_table9": sysr["R_table9"], "R_code": sysr["R_code"], "basis": sysr["basis"],
+            "governing_cite": sysr["cite"], "components": sysr["components"],
             "table9_misses": [k for k, v in flags.items() if v is False] + sysr["no_basis"],
             **flags}
 
@@ -333,22 +372,34 @@ def validate_R(cfg) -> list:
         return [("ERROR", "cfg is not a dict")]
     info = resolve_R(cfg)
     R, src = info["R"], info["raw_source"]
+    basis = info["basis"]
     if src in R_PROXY_SOURCES or "proxy" in src or "silent" in src or "invent" in src:
         out.append(("ERROR", "R_source=%r is a proxy/silent path (incl. is800_omrf / IS 800 Table 23); "
-                             "R must come from IS 1893 Table 9 for the declared system" % info["source"]))
+                             "R must come from %s for the declared system" % (info["source"], basis)))
     if src in ("eor_documented", "eor", "documented", "eor_explicit", "sbf_concentric_for_dual",
                "table9_sbf_for_dual"):
         out.append(("ERROR", "R_source=%r: owner ruling D3 removed the EOR-adopted R path -- R comes "
-                             "from IS 1893 Table 9 only" % info["source"]))
+                             "from %s only" % (info["source"], basis)))
     Rt = info["R_table9"]
     if R is None:
         out.append(("ERROR", "R not declared (cfg['R'] / seis.R / seismic_summary.R)"))
+    elif design_edition(cfg) == "2026" and R <= 0:
+        out.append(("ERROR", "Response reduction factor R must be positive."))
     elif Rt is not None:
         if R > Rt + 1e-9:
-            out.append(("ERROR", "R = %.2f exceeds the IS 1893 Table 9 value %.2f for %s" %
-                        (R, Rt, "/".join(info["components"]))))
+            out.append(("ERROR", "R = %.2f exceeds the %s value %.2f for %s" %
+                        (R, basis, Rt, "/".join(info["components"]))))
         elif R < Rt - 1e-9:
-            out.append(("WARN", "R = %.2f is below the Table 9 value %.2f (conservative)" % (R, Rt)))
+            out.append(("WARN", "R = %.2f is below the %s value %.2f (conservative)" % (R, basis, Rt)))
+    if design_edition(cfg) == "2026":
+        _, summary = _summary(cfg)
+        declarations = {_f(source.get("R")) for source in (cfg, _seis(cfg), summary) if source.get("R") is not None}
+        if len(declarations) > 1 or None in declarations:
+            out.append(("ERROR", "Reconcile the R values in the model, seismic inputs and load plan before analysis."))
+        if R is not None and src in {"is1893_table9", "is_1893_table9", "table9", "is1893"}:
+            if (any(c in ("ordinary_ebf", "nonductile") for c in info["components"]) or
+                    ("steel_omrf" in info["components"] and R > TABLE9_STEEL["steel_omrf"]["R"])):
+                out.append(("ERROR", "The stated R source does not cover this response factor. Cite " + info["governing_cite"]))
     for msg in resolve_system_R(cfg).get("errors") or []:          # H06: per-direction R_x / R_y
         out.append(("ERROR", msg))
     return out
@@ -605,7 +656,7 @@ def system_zone_findings(cfg) -> list:
         out.append(("ERROR", "system %r is not recognised as an IS 1893 Table 9 steel system" % sysr["system_text"]))
     for nb in sysr["no_basis"]:
         out.append(("ERROR", "no Indian design basis: %s (owner ruling D3)" % NO_IS_BASIS.get(nb, nb)))
-    if re.search(r"\bimf\b|\bimrf\b|intermediate", " " + re.sub(r"[^a-z0-9]+", " ", sysr["system_text"].lower()) + " "):
+    if design_edition(cfg) != "2026" and re.search(r"\bimf\b|\bimrf\b|intermediate", " " + re.sub(r"[^a-z0-9]+", " ", sysr["system_text"].lower()) + " "):
         out.append(("WARN", "IMF is not an IS 1893 Table 9 system: treated as %s" %
                     ("SMRF (full IS 800 12.11 compliance required)" if cfg.get("imf_as_smrf") else
                      "OMRF (Table 9 (i)(c), R 3, banned in Zones III-V)")))
@@ -613,7 +664,17 @@ def system_zone_findings(cfg) -> list:
     if z is None:
         out.append(("ERROR", "seismic zone not resolvable (seismic_summary.zone or Z)"))
     I = importance_of(cfg)
+    fourth = design_edition(cfg) == "2026"
     for c in sysr["components"]:
+        if fourth and c in ("steel_omrf", "obf", "ordinary_ebf"):
+            if z and z != "II":
+                out.append(("ERROR", "IS 800:2026 18.1.2 permits only special frames in Seismic Zone %s." % z))
+            if c == "ordinary_ebf":
+                out.append(("WARN", "IS 800:2026 18.9.1 requires a specialist design of the OEBF; 18.1.3 names OMF and OCBF for Zone II."))
+            continue
+        if fourth and c == "nonductile":
+            out.append(("WARN", "IS 800:2026 18.3.4–18.3.5 and 18.13 require industrial frame and connection qualification for the detailing exemption."))
+            continue
         row = TABLE9_STEEL.get(c)
         if not row or z is None:
             continue
@@ -905,7 +966,7 @@ def G_zone_needs_7112(cfg) -> bool:
 def section12_system(cfg) -> bool:
     """IS 800 12.1: Section 12 applies to frames resisting EQ in all zones (incl. OMF/OBF)."""
     comps = resolve_system_R(cfg)["components"]
-    return any(c in TABLE9_STEEL for c in comps)
+    return any(c in _response_rows(cfg) for c in comps)
 
 
 def combination_findings(cfg, pkg) -> list:
@@ -994,7 +1055,8 @@ def _R_system_agreement(cfg, pkg) -> list:
     if isinstance(pkg, dict):
         cd = pkg.get("capacity_design")
         if isinstance(cd, dict) and cd.get("system"):
-            c2 = set(parse_systems(cd.get("system"), imf_as_smrf=bool(cfg.get("imf_as_smrf"))))
+            c2 = set(parse_systems(cd.get("system"), imf_as_smrf=bool(cfg.get("imf_as_smrf")),
+                                   fourth_revision=design_edition(cfg) == "2026"))
             if c2 and comps0 and c2 != comps0:
                 out.append("capacity_design.system %r does not match cfg system %r" % (cd.get("system"), cfg.get("system")))
     return out
@@ -1033,8 +1095,11 @@ def _screen_findings(pkg, cfg_hint=None) -> list:
         for k, v in chk.items():
             if isinstance(v, dict) and (v.get("pass") is False or v.get("ok") is False):
                 out.append("capacity_design.checks.%s fails (pass/ok false)" % k)
+            elif isinstance(v, dict) and v.get("ok") is None and v.get("not_applicable"):
+                continue                     # review R2-1: not applicable (no_seismic: no seismic detailing applies)
             elif isinstance(v, dict) and (v.get("found") is False or v.get("ok") is None and v.get("pass") is None):
-                out.append("capacity_design.checks.%s not evaluated" % k)
+                out.append("capacity_design.checks.%s not evaluated%s" % (k, (": " + v["reason"]) if v.get("reason")
+                                                                         else ""))
     for row in (pkg.get("drift_table") or []):
         if isinstance(row, dict) and row.get("ok") is False:
             out.append("drift_table storey %s fails" % row.get("storey"))
@@ -1181,6 +1246,13 @@ def design_status(cfg, pkg=None, *, job_dir=None, report_html=None) -> dict:
     cfg = cfg or {}
     reasons = []
     pk = _load_pkg(pkg, job_dir)
+    from is800_edition import design_edition, REVIEW
+    if design_edition(cfg) == "2026" or design_edition(pk) == "2026":
+        reasons.append(REVIEW)
+        if (pk or {}).get("compression_equation_review"):
+            reasons.append(pk["compression_equation_review"])
+        if design_edition(cfg) != design_edition(pk):
+            reasons.append("Calculation package and requested IS 800 editions differ; regenerate the package.")
     if job_dir is None and isinstance(pkg, str) and os.path.exists(pkg):
         job_dir = os.path.dirname(os.path.dirname(os.path.abspath(pkg)))
     # --- system / zone / R / I ---

@@ -29,3 +29,9 @@ Re-sync: `python scripts/check_vendored.py --sync` prints the cp commands.
 `india_seismic_gates.py` (pipeline-level open reasons such as the IS 1893 7.6.4 flexible-deck comparison are
 counted by `design_status`) copied from `steltic_india` branch `fix/2026-10-first-wave`, commit
 **54e7463343f1b6ba19429c5aa28c169118fd3bc3**. The other vendored files are unchanged by that branch.
+
+**2026-12 IS 800:2026 re-sync:** every vendored module copied from `steltic_india` main **83f888a** (PR #63, after the
+IS 800:2026 phases and PRs #59–#63): the fourth-revision paths of the load combinations (Table 4 row v crane + EQ,
+accompanying factors, signs), the 18.3 response reduction factors resolved per direction (owner ruling R7, NDF R 1.5),
+IS 18168 scope, wind tables and preflight. `is800_edition.py` is vendored for the first time (the other modules import
+it). `check_vendored.py` checks 10 modules and the 2 section tables.

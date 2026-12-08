@@ -66,7 +66,7 @@ _TEMPLATE = os.path.join(os.path.dirname(_HERE), "pushover", "hinge_params.json"
 
 IS_NL_STATEMENT = ("IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; "
                    "results are for information.")
-HINGE_STATUS = ("modelling assumption -- information / EOR input. IS 800:2007, IS 1893 (Part 1):2016 and "
+HINGE_STATUS = ("modelling assumption -- information / EOR input. IS 800 (2007 and 2026), IS 1893 (Part 1):2016 and "
                 "IS 18168:2023 tabulate no hinge backbone (nlrha.india_authority.hinge_analogue_status: found:false); "
                 "this is not an acceptance criterion.")
 HINGE_GROUPS = ("beam_flexure", "column_flexure", "brace_axial")
@@ -164,6 +164,8 @@ def _split(gid: str) -> tuple:
 
 def gather(job: str) -> dict:
     """What the step is told about the building, read from the HR package -- nothing invented."""
+    from snl import is800 as _ED
+    _ED.use_job(job)                                  # the IS 800 edition of the HR package
     job = os.path.abspath(job)
     calc = _json(os.path.join(job, "design", "calc_package.json"))
     if not isinstance(calc, dict):

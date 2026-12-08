@@ -2,7 +2,8 @@
 
     python -m snl collect <job folder>                      # FIRST: read the IS specification values out of the IS corpus
     python -m snl run <package.zip | folder> [--out DIR] [--steltic-engine DIR] [--params hinge_params.json]
-                                            [--only pushover nlrha ddm] [--skip ...] [--parallel 2] [--dt 0.01] ...
+                                            [--analyses pushover nlrha ddm] [--only ...] [--skip ...] [--parallel 2] ...
+                                            # --analyses: the analyses chosen for the building (each optional)
     python -m snl report <job folder>            # rebuild four_analyses.html + snl_summary.json from existing outputs
     python -m snl inspect <package.zip | folder> # read the design basis (the Pushover Analyst's reader)
     python -m snl review <job folder> [--focus "..."] [--no-standards] [--max-searches N]
@@ -64,6 +65,14 @@ def cmd_run(a):
     env = dict(os.environ)
     if a.steltic_engine:
         env["STELTIC_ENGINE_DIR"] = os.path.abspath(a.steltic_engine)
+    if getattr(a, "analyses", None):
+        # owner 2026-12-08: each analysis is optional -- record the user's choice (the completeness gate judges only
+        # these) and run them; --only / --skip still narrow a re-run without changing the choice
+        from nlrha.india_authority import write_selected_analyses
+        chosen = write_selected_analyses(job, a.analyses)
+        print(">> analyses chosen: %s (recorded in nl_analyses.json)" % ", ".join(chosen))
+        if not a.only:
+            a.only = list(chosen)
     steps = [s for s in STEPS if (not a.only or s in a.only) and s not in (a.skip or [])]
     status = dict(job=job, started=time.strftime("%Y-%m-%dT%H:%M:%S"), steps={})
     log = os.path.join(job, "snl_run.log")
@@ -237,6 +246,8 @@ def main(argv=None):
     r.add_argument("--steltic-engine", help="path to steltic/steel_engine (or set STELTIC_ENGINE_DIR); required by the DDM step")
     r.add_argument("--params", help="component-parameter file (default: <job>/hinge_params_collected.json written by `snl collect`, else the repository India file pushover/hinge_params.json -> the COMPLETE gate refuses: IS values not collected)")
     r.add_argument("--only", nargs="*", choices=STEPS); r.add_argument("--skip", nargs="*", choices=STEPS)
+    r.add_argument("--analyses", nargs="+", choices=STEPS, help="the analyses chosen for this building (each is optional: "
+                   "IS 800 / IS 1893 require none); recorded in nl_analyses.json so the completeness gate judges only these")
     r.add_argument("--parallel", type=int, default=2); r.add_argument("--dt", type=float, default=0.01); r.add_argument("--integrator", default="hht", choices=["hht", "newmark"])
     r.add_argument("--n-records", type=int, default=11); r.add_argument("--site-class", default="D", help="ASCE site class (USA only; the India path uses the IS soil type of the package)"); r.add_argument("--risk-category", choices=["I", "II", "III", "IV"])
     r.add_argument("--tail", choices=["auto", "fine_step", "arclength", "none"]); r.add_argument("--post-cap-ratio", type=float, help="tail-protocol rung 3 (disclosed modelling change)")
@@ -294,6 +305,9 @@ def main(argv=None):
     rv.add_argument("--no-standards", action="store_true", help="do not query the standards server; clauses come from the model's memory, marked UNVERIFIED")
     rv.add_argument("--max-searches", type=int, default=0, help="cap the standards searches the model may make; 0 (the default) is no cap -- it searches as often as the review needs")
     a = ap.parse_args(argv)
+    if getattr(a, "job", None) and os.path.isdir(str(a.job)):
+        from . import is800 as _ED
+        _ED.use_job(a.job)                          # the IS 800 edition of the HR package (2007 / 2026)
     if a.cmd == "mesh-converge":
         from mesh_convergence.driver import main as mc_main
         return mc_main(a)

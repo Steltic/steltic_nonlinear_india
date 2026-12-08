@@ -27,6 +27,8 @@ India fork of [`Steltic/steltic_nonlinear`](https://github.com/Steltic/steltic_n
 | **DDM** | `steltic_ddm/` | Combinations from **steltic_india `load_plan`** (IS 875 / IS 1893 RAG), not hardcoded ASCE 7 §2.3 | `ddm_*` |
 | **Comparison** | `snl/compare.py` | Same three-analysis + viewers architecture | `four_analyses.html`, hub |
 
+**IS 800 edition.** The tools follow the edition of the HR package (`design/calc_package.json` `is800_edition`, else `is800_basis.json`, else `cfg.py`; default 2007). On an IS 800:2026 design the clause map, the corpus collection (`IS_800_2026`), Table 10 curves (with a0), Table 2 limits, the 10.8.2(d) effective section, the 15.2.1.2 cap Md ≤ 1.5 Ze·fy/γm0 and the Section 18 reference rotations are used. IS 800:2026 requires no nonlinear analysis (11.1.1 and Annex B permit it), so pushover, NLRHA and the DDM are each optional: run any of them. The Annex B-1.1 scope is reported as information and never blocks a run. See [CHANGES_2026-12-is800-2026.md](CHANGES_2026-12-is800-2026.md).
+
 Corpus: **your IS corpus only** (built in the Steltic hub from your own licensed BIS PDFs; see [IS corpus](#is-corpus-standards-grounding)). Gates: `nlrha/india_authority.py`, `contract/INDIA_START.md`.
 
 > **Prototype. Not for construction.** ASCE §16.1.2 drift relief is **found:false** on this fork (feedback drift loop ineligible unless `nl_plan.drift_relief_analogue` is retrieved). Every result must be sealed by a licensed PE.
@@ -180,7 +182,7 @@ writes `hinge_params_collected.json`; `snl run` then uses that file as `--params
 |---|---|---|
 | `material` | IS 2062 (Part 1):2025 Table 3, the design's grade: fu (Rm), fy (ReH by thickness band) | fy of the hinge path (`material.Fy_ksi`); cross-checked against `pushover/india_materials.py` |
 | `overstrength` | IS 18168:2023 Table 1: Ry / Ru of the grade | reference (capacity design); the NL expected-strength factor stays an EOR input |
-| `deformation_capacity` | IS 800:2007 Section 12 clause of the system (12.7.1 / 12.8.1 / 12.10.1 / 12.11.1; EBF: IS 18168 12.3.3.1) | **reference only** beside the measured chord rotations |
+| `deformation_capacity` | IS 800 clause of the system, in the edition of the HR package (2007 Section 12: 12.7.1 / 12.8.1 / 12.10.1 / 12.11.1; 2026 Section 18: 18.7.1 / 18.8.1 / 18.11.1, none stated for OMF 18.10.1 or NDF 18.13; EBF: IS 18168 12.3.3.1) | **reference only** beside the measured chord rotations |
 | `spectrum` | IS 1893 (Part 1):2016 Table 3 Z, 6.4.2 Sa/g for the soil type, Table 8 I | the elastic NL targets DBE = (Z/2)·I·Sa/g, MCE = Z·I·Sa/g (no R); cross-checked against `nlrha/india_hazard.py` and the package |
 | `damping` | IS 1893 (Part 1):2016 7.2.4 | the IS reference (5 %); the NLRHA's inherent damping is a modelling input |
 
@@ -203,8 +205,8 @@ labelled as such.
 engineer's review back: a summary that opens with "IS 1893 (Part 1):2016 provides no acceptance criteria for
 nonlinear analysis; results are for information.", what was measured, the DBE and MCE response (storey drifts with
 the IS 1893 7.11.1.1 0.004 h linear-analysis limit for comparison only, base shear against VB and the elastic
-Sa(T1)·W, ductility, member chord rotations against the IS 800 Section 12 joint-rotation capacity as reference,
-column axial force against IS 800 7.1.2 Pd), the pushover, the DDM capacity, the design basis against the
+Sa(T1)·W, ductility, member chord rotations against the IS 800 joint-rotation capacity (2007 Section 12 / 2026 Section 18) as reference,
+column axial force against IS 800 Pd (2007 7.1.2 / 2026 14.1.2)), the pushover, the DDM capacity, the design basis against the
 design-criteria draft, what to change and why (ranked), open items. No pass/fail verdict (D7), no foreign design
 basis (D3). `snl/review.py` gathers the evidence from the files in the job folder (`snl_summary.json`,
 `nlrha/nlrha_package.json` and the per-level `nlrha/<DBE|MCE>/nlrha_package.json`, `pushover/pushover_package.json`,

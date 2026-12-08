@@ -190,6 +190,23 @@ def applies(system, zone, *, opt_in=False, occupancy=None, override=None) -> dic
 def applies_for_cfg(system, zone, cfg) -> dict:
     """applies() with the job's occupancy record and the cfg['apply_is18168'] override (ruling R8)."""
     cfg = cfg or {}
+    from is800_edition import design_edition
+    if design_edition(cfg) == "2026":
+        from india_seismic_gates import parse_systems, system_text
+        parts = parse_systems(system or system_text(cfg), fourth_revision=True, imf_as_smrf=bool(cfg.get("imf_as_smrf")))
+        names = {"steel_smrf": "SMRF", "sbf_concentric": "SCBF", "sbf_eccentric": "EBF"}
+        systems = "+".join(names[c] for c in parts if c in names)
+        if systems:
+            result = applies(systems, zone, occupancy=cfg.get("occupancy"), override=True)
+            result.update(applies=True, mandatory=True, component_system=systems, override=cfg.get("apply_is18168"),
+                          cite="IS 800:2026 18.1.2, IS 18168:2023",
+                          note="The selected special seismic system requires IS 18168 detailing in every zone.")
+            return result
+        if "steel_omrf" in parts or "obf" in parts:
+            return dict(applies=False, mandatory=False, general_provisions_required=True, zone=_zone(zone),
+                        cite="IS 800:2026 18.1.3 and IS 18168:2023 1.3",
+                        note="Review applicable companion provisions for the ordinary frame. The special-system "
+                             "overstrength and detailing procedures cover SMRF, SCBF and EBF.")
     return applies(system, zone, occupancy=cfg.get("occupancy"), override=cfg.get("apply_is18168"))
 
 

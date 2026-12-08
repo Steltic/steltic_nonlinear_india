@@ -9,6 +9,7 @@ import datetime, html, json, os
 from .response_summary import IS_NL_STATEMENT
 from .report import CSS, _png, fig_scaling
 from .record_set import BASIS_SENTENCE
+from snl import is800 as _ED
 
 GM_BASIS_INDIA = dict(
     record_library="FEMA P-695 far-field set (22 pairs; PEER NGA) — record library (information)",
@@ -122,7 +123,7 @@ def write_level(outdir, pkg, gm, results, summ, modal, numerics, elapsed_s, prm=
     os.makedirs(outdir, exist_ok=True)
     ts = datetime.datetime.now().isoformat(timespec="seconds")
     stats = (results[0].get("stats") if results else {}) or {}
-    pj = dict(building=pkg.name, jurisdiction="india", generated=ts, level=summ["level"], statement=IS_NL_STATEMENT,
+    pj = dict(building=pkg.name, jurisdiction="india", is800_edition=_ED.edition(), generated=ts, level=summ["level"], statement=IS_NL_STATEMENT,
               acceptance_basis=None, verdict=None, target_label=gm.get("target_label"), gm_basis=gm.get("gm_basis"),
               ground_motions={k: v for k, v in gm.items() if k not in ("periods",)},
               modal=modal, numerics=numerics, plasticity=stats.get("plasticity"),
@@ -137,8 +138,8 @@ def write_level(outdir, pkg, gm, results, summ, modal, numerics, elapsed_s, prm=
     H = ["<!doctype html><meta charset='utf-8'><style>%s .stmt{background:#fff4d6;border-left:5px solid #b8860b;padding:9px 13px;"
          "margin:12px 0;font-weight:bold}</style><title>NLRHA %s</title>" % (CSS, summ["level"]),
          "<h1>Nonlinear response-history analysis — %s (information)</h1>" % html.escape(summ["level"]),
-         "<div class='sub'>%s · IS 1893 (Part 1):2016 + Amd 1–2 7.7.4 · IS 800:2007 · generated %s · %.0f s</div>" % (
-             html.escape(pkg.name), ts, elapsed_s),
+         "<div class='sub'>%s · IS 1893 (Part 1):2016 + Amd 1–2 7.7.4 · %s · generated %s · %.0f s</div>" % (
+             html.escape(pkg.name), _ED.label(), ts, elapsed_s),
          "<div class='stmt'>%s</div>" % IS_NL_STATEMENT,
          _provenance(prm, os.path.dirname(os.path.abspath(outdir))),
          "<div class='note'>Target: %s. %s</div>" % (html.escape(str(gm.get("target_label"))),
@@ -175,8 +176,10 @@ def write_level(outdir, pkg, gm, results, summ, modal, numerics, elapsed_s, prm=
             "%s μ mean %.2f, max %.2f (u<sub>y</sub> %.1f mm)" % (d, v["mu_mean"], v["mu_max"], v["uy_mm"]) for d, v in summ["ductility"].items()))
     ref = summ["reference_rotation"]
     H.append("<h2>4 Member deformations (fibre strain, chord rotation)</h2>")
-    H.append("<p class='note'>Reference joint-rotation capacity (IS 800 §12, not an acceptance limit): %s</p>" % (
-        "; ".join("%.2f rad — %s “%s”" % (x["value"], x["clause"], html.escape(x["quote"])) for x in ref.get("refs", [])) or "n/a"))
+    H.append("<p class='note'>Reference joint-rotation capacity (%s %s, not an acceptance limit): %s</p>" % (
+        _ED.label(), _ED.clause("seismic_section"),
+        "; ".join("%.2f rad — %s “%s”" % (x["value"], x["clause"], html.escape(x["quote"])) for x in ref.get("refs", []))
+        or html.escape(ref.get("note") or "n/a")))
     H.append("<table><tr><th>kind</th><th>section</th><th>storey</th><th>n</th><th>ε/εy mean</th><th>ε/εy max</th>"
              "<th>chord rot mean (rad)</th><th>max (rad)</th><th>max ÷ reference</th></tr>")
     for g in summ["member_groups"]:
@@ -205,7 +208,7 @@ def write_level(outdir, pkg, gm, results, summ, modal, numerics, elapsed_s, prm=
     H.append("<p>Non-vacuous check: %s (rows %d members, %d braces; missing kinds %s)</p>" % (
         "yes" if nv["ok"] else "NO", nv["n_member_rows"], nv["n_brace_rows"], nv["missing_kinds"] or "none"))
     if summ["force_controlled_columns"]:
-        H.append("<h2>5 Column axial force vs IS 800 7.1.2 Pd (information)</h2><table><tr><th>section</th><th>z (mm)</th>"
+        H.append("<h2>5 Column axial force vs " + _ED.cite("compression") + " Pd (information)</h2><table><tr><th>section</th><th>z (mm)</th>"
                  "<th>P mean (kN)</th><th>P max (kN)</th><th>Pd (kN)</th><th>max/Pd</th></tr>")
         for r in summ["force_controlled_columns"]:
             H.append("<tr><td>%s</td><td>%.0f</td><td>%.0f</td><td>%.0f</td><td>%.0f</td><td>%.3f</td></tr>" % (
@@ -224,7 +227,7 @@ def write_level(outdir, pkg, gm, results, summ, modal, numerics, elapsed_s, prm=
 def write_index(out, pkg, level_summaries: dict, modal, numerics, hazard):
     """Top-level nlrha_package.json / nlrha_report.html summarising both levels."""
     ts = datetime.datetime.now().isoformat(timespec="seconds")
-    idx = dict(building=pkg.name, jurisdiction="india", generated=ts, statement=IS_NL_STATEMENT, acceptance_basis=None,
+    idx = dict(building=pkg.name, jurisdiction="india", is800_edition=_ED.edition(), generated=ts, statement=IS_NL_STATEMENT, acceptance_basis=None,
                verdict=None, levels={}, modal=modal, numerics=numerics, gm_basis=GM_BASIS_INDIA,
                hazard=dict(Z=hazard["site"]["Z"], I=hazard["site"]["importance_I"], soil=hazard["site"]["soil_type"],
                            levels=hazard["design"]["levels"], R_in_target=False) if hazard else None,

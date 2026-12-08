@@ -86,7 +86,7 @@ def test_collect_writes_the_gate_file_the_engines_accept():
         assert prm["material"]["Fy_ksi"] < 50.0
         # the IS corpus was asked, as exact lookups, and nothing else
         assert {q["collection"] for q in TableRAG.queries} <= {"engineering_standards_IS2062", "engineering_standards_IS18168",
-                                                              "engineering_standards_IS800", "engineering_standards_IS1893", ""}
+                                                              "engineering_standards_IS800_2007", "engineering_standards_IS1893", ""}
         assert all(q.get("type") in ("exact_table", "exact_section") for q in TableRAG.queries if q.get("collection"))
         # and the paper trail exists for the design-criteria document
         assert os.path.exists(os.path.join(job, collect.EVIDENCE_NAME)) and os.path.exists(os.path.join(job, "retrieval_log.md"))
@@ -219,7 +219,7 @@ from test_review import _sse, _env               # noqa: E402
 FX = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "collect_tables_india.json"), encoding="utf-8"))
 SERVED = {("engineering_standards_IS2062", "Table 3"): ("IS2062:Table 3", "IS_2062_Part_1_2025", "Table 3", "9"),
           ("engineering_standards_IS18168", "Table 1"): ("IS18168:Table 1", "IS_18168_2023", "Table 1", "7"),
-          ("engineering_standards_IS800", "12.8.1"): ("IS800:12.8.1", "IS_800_2007", "12.8.1", "94"),
+          ("engineering_standards_IS800_2007", "12.8.1"): ("IS800:12.8.1", "IS_800_2007", "12.8.1", "94"),
           ("engineering_standards_IS1893", "Table 3"): ("IS1893:Table 3", "IS_1893_Part_1_2016", "Table 3", "12"),
           ("engineering_standards_IS1893", "6.4.2"): ("IS1893:6.4.2", "IS_1893_Part_1_2016", "6.4.2", "11"),
           ("engineering_standards_IS1893", "Table 8"): ("IS1893:Table 8", "IS_1893_Part_1_2016", "Table 8", "21"),

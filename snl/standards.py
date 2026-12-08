@@ -89,7 +89,7 @@ TOOLS = [{
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "The id alone for an exact type; otherwise the standard's own printed words, one idea"},
-                "document": {"type": "string", "enum": list(rag.DOCUMENTS) + [rag.STEMS[k] for k in rag.DOCUMENTS], "description": "; ".join("%s = %s" % (k, d) for k, (_c, d) in rag.DOCUMENTS.items())},
+                "document": {"type": "string", "enum": list(rag.DOCUMENTS) + sorted(set([rag.STEMS[k] for k in rag.DOCUMENTS] + ["IS_800_2007", "IS_800_2026"])), "description": "; ".join("%s = %s" % (k, d) for k, (_c, d) in rag.DOCUMENTS.items()) + " (IS800 = the IS 800 edition of the building's HR package)"},
                 "type": {"type": "string", "enum": ["exact_section", "exact_equation", "exact_table", "id", "fts", "keyword"],
                          "description": "How to look it up. Exact types take the id alone in `query`. fts/keyword navigate."},
                 "clause": {"type": "string", "description": "Exact clause / table id, when you did not put it in `query`"},

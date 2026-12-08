@@ -321,6 +321,8 @@ def expand_combinations(plan, cfg, *, eccentricity=None, method=None) -> list:
     """Generate every required IS 800 Table 4 / IS 1893 / IS 800 12.2.3 combination."""
     plan = plan or {}
     cfg = cfg or {}
+    from is800_edition import design_edition
+    edition = design_edition(cfg)
     sf = plan.get("story_forces") or {}
     has_eq = bool(sf.get("EQ_X") or sf.get("EQ_Y")) and not cfg.get("no_seismic")
     has_w = bool(sf.get("W_X") or sf.get("W_Y"))
@@ -351,12 +353,13 @@ def expand_combinations(plan, cfg, *, eccentricity=None, method=None) -> list:
             import india_is18168 as I18
             is18168 = I18.applies_for_cfg(cfg.get("system"), _zone(cfg, plan), cfg)
             if is18168["applies"]:
-                is18168["Omega"] = I18.omega(cfg.get("system"))["Omega"]
+                special_system = is18168.get("component_system", cfg.get("system"))
+                is18168["Omega"] = I18.omega(special_system)["Omega"]
                 # H46: 5.5 gamma_LL = 0.25 for an imposed-load class <= 3.0 kN/m2, 0.50 above (0.50 when undeclared)
                 _lls = [_f(cfg.get("L_floor"), None)] + [_f(v, None) for v in (cfg.get("L_by_level") or {}).values()]
                 _lls = [v for v in _lls if v is not None]
                 is18168["gamma_LL"] = I18.gamma_LL(max(_lls)) if _lls else 0.50
-                is18168["members"] = I18.overstrength_members(cfg.get("system"))
+                is18168["members"] = I18.overstrength_members(special_system)
                 is18168["cite"] = I18.CITE_5_5
         except Exception:
             is18168 = {"applies": False}
@@ -426,7 +429,13 @@ def expand_combinations(plan, cfg, *, eccentricity=None, method=None) -> list:
                     # Omega 2.5 (SCBF / EBF) with gamma_LL 0.25: 5.5(1) differs from 12.2.3(a) (0.5 LL) -> own row;
                     # 5.5(2) = 12.2.3(b) (no LL) keeps both cites (H46)
                     rows += [(1.2, gll, is18168["Omega"], "IS 18168 5.5(1)")]
-            if crane:
+            if crane and kind == "EQ" and edition == "2026":
+                # IS 800:2026 Table 4 row v (DL+IL+CL+EL: 1.2 / 1.2 leading / - accompanying / 1.2). Owner ruling
+                # R4 (5 Dec 2026): envelope of the crane leading (other imposed loads omitted) and the floor/roof
+                # imposed load leading (the DL+LL+EL row above, crane omitted). The 2007 split 1.05CL+0.6EL /
+                # 0.53CL+1.2EL now belongs to the wind rows ii/iii only.
+                rows += [(1.2, 0.0, 1.2, "T4 row v DL+CL+EL (CL leading)")]
+            elif crane:
                 rows += [(1.2, 1.2, 0.6, "T4 DL+LL+CL+0.6%s" % ("EL" if kind == "EQ" else "WL")),
                          (1.2, 1.2, 1.2, "T4 DL+LL+0.53CL+1.2%s" % ("EL" if kind == "EQ" else "WL"))]
             for (fD, fL, fl, fam) in rows:
@@ -439,6 +448,8 @@ def expand_combinations(plan, cfg, *, eccentricity=None, method=None) -> list:
                     fC = 1.05
                 elif fam.startswith("T4 DL+LL+0.53CL"):
                     fC = 0.53
+                elif fam.startswith("T4 row v DL+CL+EL"):
+                    fC = 1.2
                 if kind == "EQ" and fl == 0.6 and not crane:
                     continue
                 fLr = fL          # Table 4 'LL' = every imposed load (floor + roof); 7.3.2 is about mass only
@@ -550,7 +561,9 @@ def expand_combinations(plan, cfg, *, eccentricity=None, method=None) -> list:
                 c["fWM"] = fl
                 c["member_wind"] = {k: pat.get(k) for k in ("name", "direction", "wind_axis", "roof_windward_kNm2",
                                                             "roof_leeward_kNm2", "wall_windward_kNm2",
-                                                            "wall_leeward_kNm2", "Cpi", "sign")}
+                                                            "wall_leeward_kNm2", "Cpi", "sign",
+                                                            # side walls (lead ruling, open point 1, 2026-11-06)
+                                                            "wall_side_kNm2", "wall_cpe", "pd_kNm2")}
                 if pat.get("nodal_loads"):
                     c["member_wind"]["nodal_loads"] = pat["nodal_loads"]        # PEB (2026-10): canopy wind
     # ---- serviceability (Table 4 cols 7-10): tagged, excluded from the strength envelope ----
@@ -562,16 +575,30 @@ def expand_combinations(plan, cfg, *, eccentricity=None, method=None) -> list:
             if not sf.get(ref):
                 continue
             key = "fE" if kind == "EQ" else "fW"
-            for (fD, fL, fl) in ((1.0, 0.8, 0.8), (1.0, 0.0, 1.0)):
-                c = add("SLS:" + _grav_label(fD, fL) + _lat_label(fl, kind, d), fD, fL, 0.0,
-                        family="T4 SLS", cite=IS800_T4 + " serviceability", service=True, tags=["service"],
-                        lateral_kind=kind, direction=d, sign=1)
-                c[key] = fl
-                c["lateral_ref"] = ref
+            accompanying = 1.0 if edition == "2026" and kind == "EQ" else 0.8
+            for (fD, fL, fl) in ((1.0, 0.8, accompanying), (1.0, 0.0, 1.0)):
+                for sign in ((1, -1) if edition == "2026" else (1,)):
+                    c = add("SLS:" + _grav_label(fD, fL) + _lat_label(sign*fl, kind, d), fD, fL,
+                            fL if edition == "2026" else 0.0, family="T4 SLS", cite=IS800_T4 + " serviceability",
+                            service=True, tags=["service"], lateral_kind=kind, direction=d, sign=sign)
+                    c[key] = sign*fl
+                    c["lateral_ref"] = ref
     n_across = _add_across_wind_rows(combos, awp["patterns"]) if awp["patterns"] else 0
     # meta record for the report / gates
     for c in combos:
         c.setdefault("lateral_kind", None)
+        if edition == "2026":
+            # Existing family tags are lookup keys used by saved analysis and seismic records.
+            # On published rows expose the selected reference as well as the stable key.
+            cite = c.get("cite", "")
+            if "is800_12_2_3" in c.get("tags", ()):
+                c["cite"] = cite.replace("IS 800:2007 12.2.3", "IS 800:2026 18.2.3")
+            elif "4.3.6" in cite:
+                c["cite"] = cite.replace("IS 800:2007 4.3.6", "IS 800:2026 11.3.6")
+            elif c.get("family", "").startswith("T4 row v"):
+                c["cite"] = cite.replace(IS800_T4, "IS 800:2026 Table 4 row v (owner ruling R4: crane leading)")
+            else:
+                c["cite"] = cite.replace(IS800_T4, "IS 800:2026 Table 4")
     _META.clear()
     _META.update({"rsa": rsa, "vertical": {"required": vreq, "why": vwhy, **av}, "section12": s12, "is18168": is18168,
                   "nonparallel": nonpar, "torsion": {d: {k: v for k, v in (tors.get(d) or {}).items()
@@ -637,7 +664,7 @@ def validate_combinations(combos, cfg, plan=None) -> list:
             try:
                 import india_is18168 as I18
                 a = I18.applies_for_cfg(cfg.get("system"), _zone(cfg, plan), cfg)
-                om = I18.omega(cfg.get("system"))["Omega"] if a["applies"] else None
+                om = I18.omega(a.get("component_system", cfg.get("system")))["Omega"] if a["applies"] else None
                 if om and not fam(1.2, 0.5, om, "fE") and not fam(0.9, 0.0, om, "fE"):
                     out.append(("ERROR", "IS 18168:2023 5.5 overstrength combinations (Omega = %.1f for %s) missing "
                                          "(mandatory in Zone %s)" % (om, a["system"], a["zone"])))

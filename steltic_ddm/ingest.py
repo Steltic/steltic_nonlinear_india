@@ -126,6 +126,11 @@ def _release_codes(args):
 def load_package(job_dir, steltic_engine_dir=None):
     """Build the NeutralModel for a Steltic job folder."""
     job_dir = os.path.abspath(job_dir)
+    try:                                              # the IS 800 edition of the HR package (2007 / 2026) for this process
+        from snl import is800 as _ED
+        _ED.use_job(job_dir)
+    except ImportError:                               # pragma: no cover - snl always importable in this repo
+        pass
     name = os.path.basename(job_dir.rstrip("/\\"))
     nm = NeutralModel(job_dir=job_dir, name=name)
 

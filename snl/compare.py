@@ -7,6 +7,7 @@ number comes from those files; the "readings" are rule-based sentences. A packag
 replace the figures here.
 """
 from __future__ import annotations
+from snl import is800 as _ED
 import datetime, html, json, os, re
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -277,6 +278,8 @@ def ddm_headline(ddm):
 def build_india(job, out_name="four_analyses.html"):
     """India four-analyses sheet (D6/D7): elastic IS targets actually used, informative NL quantities, B-1.2 code
     check, and snl_summary.json recording the sha256 of every package it read (WP4.13 freshness gate)."""
+    from snl import is800 as _ED
+    _ED.use_job(job)                                  # the IS 800 edition of the HR package
     from nlrha import india_authority as IA
     po = _load_json(os.path.join(job, "pushover", "pushover_package.json"), {}) or {}
     nl = _load_json(os.path.join(job, "nlrha", "nlrha_package.json"), {}) or {}
@@ -471,13 +474,14 @@ def build_india(job, out_name="four_analyses.html"):
                              "%s (λ reached %.3f%s)" % (r.get("status") or "NO_LIMIT_POINT", floor3(r.get("lambda_end") or 0),
                                                         ", not a capacity" if r.get("status") == "SOLVER_FAILURE" else ""))))
         b12 = ddm.get("b12_check") or {}
-        rows.append(("IS 800 B-1.2 section check at λ = 1", "code check (members; connections not checked)",
+        rows.append(("%s B-1.2 section check at λ = 1" % _ED.label(), "code check (members; connections not checked)",
                      "satisfied" if b12.get("ok") else (
                          "not evaluated for %d combination(s) (numerical stop before λ = 1); no evaluated combination fails"
                          % (b12.get("n_not_evaluated") or 0) if b12.get("ok") is None and b12 else
                          ("NOT satisfied: %s %.3f (%s)" % (str(hd["b12_member"]).replace("_", " "), ceil3(hd["b12_dc"] or 0), hd["b12_combo"])
                           if hd["b12_dc"] else "NOT satisfied / not run"))))
-        rows.append(("IS 800 B-1.1 preconditions", "compact sections, full lateral restraint",
+        rows.append(("%s B-1.1 scope" % _ED.label(), "compact sections, full lateral restraint (information only: "
+                     "never a precondition of the optional DDM -- owner ruling)",
                      "sections %s; full lateral restraint: %s" % (
                          "all plastic / compact" if hd["b11_sections_compact"] else "NOT all plastic / compact (outside B-1.1 scope, information only)",
                          hd["b11_lateral_restraint"] or "not checked")))
@@ -500,7 +504,7 @@ def build_india(job, out_name="four_analyses.html"):
          ".g{border-left:5px solid #888;background:#f4f4f4;padding:8px 12px;margin:10px 0}.g.partial,.g.complete_with_capacity_shortfall{border-color:#b3261e}"
          ".g.complete_with_solver_stops{border-color:#b8860b}.g.complete{border-color:#2e7d32}</style>",
          "<h1>%s — linear design + pushover + NLRHA + advanced analysis</h1>" % html.escape(os.path.basename(os.path.abspath(job))),
-         "<p>IS 1893 (Part 1):2016 + Amd 1–2 · IS 800:2007 · %s (linear design only)</p>" % html.escape(design_header(db)),
+         "<p>IS 1893 (Part 1):2016 + Amd 1–2 · %s · %s (linear design only)</p>" % (_ED.label(), html.escape(design_header(db))),
          "<div class='s'>%s</div>" % stmt]
     if gr:
         H.append("<div class='g %s' id='completeness'><b>Completeness gate: %s.</b> %s</div>" % (

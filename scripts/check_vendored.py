@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NL_ROOT = os.path.dirname(HERE)
 NL_VENDOR = os.path.join(NL_ROOT, "snl", "vendor_steltic_india")
 FILES = ("india_loads.py", "india_seismic.py", "india_units.py", "india_wind_tables.py", "india_combos.py",
-         "india_is18168.py", "india_seismic_gates.py", "india_omega_is18168.py", "preflight.py")
+         "india_is18168.py", "india_seismic_gates.py", "india_omega_is18168.py", "preflight.py", "is800_edition.py")
 NL_DATA = os.path.join(NL_ROOT, "steltic_ddm", "data")
 DATA_FILES = ("is808_shapes.csv", "is1161_tubes.csv")      # NL-35: the bundled tables had drifted (shifted NPB / WPB rows)
 
