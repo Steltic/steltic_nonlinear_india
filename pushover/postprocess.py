@@ -257,20 +257,30 @@ def acceptance(run, hinges, disp, level_name):
             c["col_hinges"] += 1; c["col_yielded"] += int(yielded)
     table = sorted(groups.values(), key=lambda g: (g["kind"], g["z_in"]))
     worst = {k: max((g["DC_" + k] for g in table), default=0.0) for k in ("IO", "LS", "CP")}
-    story_u = run["rec"]["story_u"][i]
-    drifts = []
-    prev = 0.0
-    for k, (uk, hk) in enumerate(zip(story_u, run["heights"])):
-        drifts.append(dict(story=k + 1, drift_ratio=(uk - prev) / hk)); prev = uk
+    drifts = _drifts(run, i, i, 0.0)
     colN = run["rec"]["col_N"][i] if run["rec"].get("col_N") else []
     return dict(level=level_name, roof_disp_in=float(run["rec"]["u"][i]), step=i, groups=table, worst_DC=worst,
                 census=sorted(census.values(), key=lambda c: c["z_in"]), story_drifts=drifts,
-                max_story_drift=max(d["drift_ratio"] for d in drifts), col_N_max_kip=float(max(colN)) if colN else None)
+                max_story_drift=max(abs(d["drift_ratio"]) for d in drifts), col_N_max_kip=float(max(colN)) if colN else None)
 
 
 # --------------------------------------------------------------------------- India (D7): informative response at delta_t
 IS_NL_STATEMENT = ("IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; "
                    "results are for information.")
+
+
+def _drifts(run, i0, i1, w):
+    """Storey drift ratios between steps i0 and i1 (weight w): the NL-40 column-chord drifts the push recorded
+    (rec['story_drift']), else the stacked reading (u_k - u_k-1) / h_k from the level displacements."""
+    rec = run["rec"]
+    if rec.get("story_drift") and len(rec["story_drift"]) > max(i0, i1):
+        dd = _lerp(rec["story_drift"][i0], rec["story_drift"][i1], w)
+        return [dict(story=k + 1, drift_ratio=d) for k, d in enumerate(dd)]
+    story_u = _lerp(rec["story_u"][i0], rec["story_u"][i1], w)
+    drifts, prev = [], 0.0
+    for k, (uk, hk) in enumerate(zip(story_u, run["heights"])):
+        drifts.append(dict(story=k + 1, drift_ratio=(uk - prev) / hk)); prev = uk
+    return drifts
 
 
 def response_at(run, disp, level_name, meta=None, ref_rot=None, basis=None, V_design_kip=None):
@@ -281,10 +291,7 @@ def response_at(run, disp, level_name, meta=None, ref_rot=None, basis=None, V_de
     i0, i1, w = interp_state(run, disp)
     u = float(run["rec"]["u"][i0] + w * (run["rec"]["u"][i1] - run["rec"]["u"][i0]))
     V = float(run["rec"]["V"][i0] + w * (run["rec"]["V"][i1] - run["rec"]["V"][i0]))
-    story_u = _lerp(run["rec"]["story_u"][i0], run["rec"]["story_u"][i1], w)
-    drifts, prev = [], 0.0
-    for k, (uk, hk) in enumerate(zip(story_u, run["heights"])):
-        drifts.append(dict(story=k + 1, drift_ratio=(uk - prev) / hk)); prev = uk
+    drifts = _drifts(run, i0, i1, w)
     mem = None
     if run["rec"].get("members") and meta:
         a, b = run["rec"]["members"][i0], run["rec"]["members"][i1]
@@ -307,7 +314,7 @@ def response_at(run, disp, level_name, meta=None, ref_rot=None, basis=None, V_de
     return dict(level=level_name, roof_disp_in=u, roof_disp_mm=u * 25.4, step_bracket=[i0, i1], weight=w,
                 base_shear_kip=V, base_shear_kN=V * 4.4482216152605, V_over_VB=(V / Vdes if Vdes else None),
                 VB_design_kN=(Vdes * 4.4482216152605 if Vdes else None),
-                story_drifts=drifts, max_story_drift=max(d["drift_ratio"] for d in drifts),
+                story_drifts=drifts, max_story_drift=max(abs(d["drift_ratio"]) for d in drifts),
                 members=mem, census=census,
                 non_vacuous=bool(mem and (mem["member_groups"] or mem["brace_groups"] or mem.get("link_groups"))),
                 statement=IS_NL_STATEMENT)

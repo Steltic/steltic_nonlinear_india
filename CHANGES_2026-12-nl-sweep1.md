@@ -29,3 +29,21 @@ re-run, no re-design (a building that correctly fails an analysis is reported as
   `design_pipeline.member_override`); an override Ky wins over `K_factors`; a shed without a roof `LLT_hog_mm` takes
   the rafter fly-brace spacing from the shortest rafter override `LLT_hog_mm`. Ex9: 72 rafter fly braces at 3 m along
   the slope (as the 2026-10 gold), 54 column stations on 29 elements; Ex10 unchanged.
+
+## Ex9 (gable warehouse SMF + SCBF, snow, Shimla) -- first run: gate complete, pushover Y stalled
+
+* **NL-40: side-by-side diaphragm levels (a lean-to beside the hall).** Pushover Y stopped on non-convergence at
+  roof u = 12 mm (peak 2821 kN reported as a lower bound) with the lean-to roof (level 1, 5 m) at 3 m: the governing
+  Y mode (mode 2, 42 % mass) is the lean-to's sway (hall-roof ordinate 0.09 of the lean-to's); pushing the hall roof
+  could not follow the lean-to's single SCBF bay past its peak.
+  * `nonlinear_model.modal_pattern` normalises the mode at the CONTROL level -- the level with the largest ordinate
+    (the top level unless another moves >= 5 % more); `pushover()` pushes that level's master, the max drift is a
+    fraction of its height, and the run records `control` (level, z, is_top, ordinates). The report states it
+    ("Control node" note; the response table's column becomes "control level (mm)").
+    Ex9 Y re-run: 185 steps to 10 % of the lean-to height without a halving (20 s); Vmax 2834 kN (15.9 VB), plateau;
+    IS-MCE δt 12.6 mm, 4 braces buckled, max drift 0.38 %.
+  * Storey drift per COLUMN CHORD (`drift_chords` / `chord_drifts`): per level, max |u_top - u_bottom| / dz over the
+    columns from that level down to the next diaphragm level or a support (edge columns included); a level no column
+    reaches keeps the stacked chord. Pushover (`rec['story_drift']`, `postprocess._drifts`, viewer frames `dr`) and
+    NLRHA (peak and residual drifts) use it. The stacked reading (u_k - u_k-1) / h_k measured the hall roof against
+    the lean-to beside it, and the pushover's signed `max` hid a negative drift.

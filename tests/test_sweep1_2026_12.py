@@ -103,3 +103,59 @@ def test_rafter_fly_braces_from_a_role_section_override_when_the_cfg_has_no_roof
     src = PR.rolled_source(nm, cfg)
     assert src["basis"]["spacings_mm"]["fly"] == 3000.0 and "roof:NPB600X220X122.45" in src["basis"]["sources"]["fly"]
     assert len(src["rafter_abs"][0]["fly"]) == 8                       # 12.37 m slope: 4 per side
+
+
+# ================================================ NL-40 side-by-side diaphragm levels: drift chords and the control level
+def _leanto_pkg():
+    """IN_Ex9-like: a hall column through the lean-to node at 5 m to the hall eave at 8 m, a hall column base -> 8 m,
+    a lean-to column base -> 5 m; level 1 = lean-to roof (5 m), level 2 = hall roof (8 m)."""
+    from types import SimpleNamespace as NS
+    nodes = {1: (12000.0, 0.0, 0.0), 2: (12000.0, 0.0, 5000.0), 3: (12000.0, 0.0, 8000.0), 4: (36000.0, 0.0, 0.0),
+             5: (36000.0, 0.0, 8000.0), 6: (0.0, 0.0, 0.0), 7: (0.0, 0.0, 5000.0), 100: (6000.0, 0.0, 5000.0),
+             200: (24000.0, 0.0, 8000.0)}
+    els = [dict(tag=1, n1=1, n2=2), dict(tag=2, n1=2, n2=3), dict(tag=3, n1=4, n2=5), dict(tag=4, n1=6, n2=7),
+           dict(tag=5, n1=7, n2=2)]                                       # 5: the lean-to beam (horizontal)
+    model = NS(nodes=nodes, elements=els, diaphragms=[(3, 200, [3, 5]), (3, 100, [2, 7])],
+               fixes={1: [1] * 6, 4: [1] * 6, 6: [1] * 6})
+    return NS(model=model, schedule={1: {"member": "col"}, 2: {"member": "col"}, 3: {"member": "col"},
+                                     4: {"member": "col"}, 5: {"member": "beam"}})
+
+
+def test_drift_chords_measure_each_level_against_what_it_stands_on():
+    from pushover import nonlinear_model as NM
+    ch = NM.drift_chords(_leanto_pkg())
+    assert ch == [(0, 2, 1, 5000.0), (0, 7, 6, 5000.0), (1, 3, 2, 3000.0), (1, 5, 4, 8000.0)]
+
+
+def test_chord_drifts_from_node_displacements(monkeypatch):
+    """Lean-to at 3 m, hall roof at 12 mm (Ex9 Y at the old stall): level 1 drift 60 %, the hall roof 2.99 / 3 m over
+    the hall column above the lean-to node -- not the stacked (12 - 3000) / 3000 = -99.6 % hidden by a signed max."""
+    from types import SimpleNamespace as NS
+    from pushover import nonlinear_model as NM
+    u = {2: 3000.0, 7: 3000.0, 100: 3000.0, 3: 12.0, 5: 12.0, 200: 12.0}
+    monkeypatch.setattr(NM, "ops", NS(nodeDisp=lambda n, d: u.get(n, 0.0) if d == 2 else 0.0))
+    ch = NM.drift_chords(_leanto_pkg())
+    assert NM.chord_drifts(ch, 2, 2) == [0.6, abs(12.0 - 3000.0) / 3000.0]
+    assert NM.chord_drifts(ch, 2, 2, signed=True)[1] < 0
+
+
+def test_a_level_no_column_reaches_keeps_the_stacked_chord():
+    from pushover import nonlinear_model as NM
+    pkg = _leanto_pkg()
+    pkg.model.elements = []
+    assert NM.drift_chords(pkg) == [(0, 100, None, 5000.0), (1, 200, 100, 3000.0)]
+
+
+def test_residual_drift_takes_per_level_chord_arrays():
+    import numpy as np
+    from nlrha import run as RN
+    r = RN.residual_drift([np.array([1.0, -4.0, 2.0, 0.0]), np.array([0.5, 0.5])], 2, [9.0, 9.0], True)
+    assert list(r) == [2.0, 0.25]
+
+
+def test_the_report_explains_a_control_level_below_the_top():
+    from pushover.report_india import control_note
+    assert control_note(dict(control=dict(is_top=True))) == ""
+    t = control_note(dict(control=dict(level=1, z=5000.0 / 25.4, is_top=False, phi={1: 1.0, 2: 0.1}),
+                          pattern=dict(mode=2)))
+    assert "level 1 (z = 5000 mm)" in t and "0.10" in t and "column chord" in t
