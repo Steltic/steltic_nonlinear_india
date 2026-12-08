@@ -330,3 +330,31 @@ def test_a_solver_stop_whose_tail_was_recovered_is_not_a_lower_bound():
         assert f(rec) is False and f(open_) is True and f(bare) is True
         assert f(dict(stop_reason="reached max roof drift 10.0% of H", tail=dict(status="max_drift"))) is False
     assert report_india.stop_reason_mm(rec["stop_reason"]).endswith("to u = 404 mm (V = 78% of Vmax)")
+
+
+# ------------------------------------------------------------------------------------------- NL-45 lambda ceiling
+def test_a_plausible_step_across_lambda_10_is_a_ceiling_not_a_runaway():
+    from steltic_ddm.solver import runaway_check, lambda_runaway, limit_status, LAMBDA_CEILING_TERM
+    assert runaway_check(10.0041, 9.9955, drift=0.0131, strain=40.0) is None        # IN_Ex8 0.9DL+1.5EQ_X step 917
+    assert lambda_runaway(10.0041, 9.9955) is False
+    assert lambda_runaway(10.2, 10.1) is True                                         # already beyond the ceiling
+    assert lambda_runaway(5576.2, 0.71) is True and lambda_runaway(float("inf"), 1.0) is True
+    rising = [(0.05 * i, 0.5 * i) for i in range(1, 201)]
+    assert limit_status(rising, 199, 10.0, termination=LAMBDA_CEILING_TERM)[0] == "NO_LIMIT_POINT"
+
+
+def test_a_stored_ceiling_run_is_not_reclassified_as_a_runaway():
+    from steltic_ddm import cli, solver
+    hist = [[0.05 * i, 0.52 * i] for i in range(1, 200)] + [[9.9955, 104.97], [10.0041, 105.08]]
+    assert cli._stored_runaway_index(hist) is None
+    r = dict(hist=hist, status="NO_LIMIT_POINT", lambda_u=None, lambda_end=10.0041,
+             termination=solver.LAMBDA_CEILING_TERM, snapshot={}, state={})
+    assert cli.reclassify_stored_run(r) is None and r["status"] == "NO_LIMIT_POINT"
+    old = dict(r, termination="max_steps")                 # a stored run past 10 without the ceiling record: runaway
+    assert cli.reclassify_stored_run(old) is not None
+    assert cli._stored_runaway_index([[0.7, 1.0], [5576.2, 9.0]]) == 1
+
+
+def test_the_ceiling_termination_has_public_words():
+    from snl import public_text
+    assert "ceiling" in public_text.TERM_WORDS["lambda_ceiling"]

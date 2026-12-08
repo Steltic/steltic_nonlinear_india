@@ -179,11 +179,26 @@ GENUINE_STOP_TANGENT = 0.10        # NL-24: a numerical stop with the tangent be
 # 2.5 million % and fibre strains of millions of eps_y; IN_Ex18 a 1 615 % storey drift at lambda 1.67. The runaway step
 # is not recorded (not in the curve, the peak, the snapshot or the B-1.2 forces at lambda = 1) and the sweep stops with
 # termination "runaway" -> SOLVER_FAILURE (NL-30 then retries it with smaller load steps).
-RUNAWAY_LAMBDA = 10.0              # load factor: no factored IS 800 Table 4 combination is carried 10 times over
+RUNAWAY_LAMBDA = 10.0              # load factor ceiling of a sweep (NL-45: reached by a plausible step it is a ceiling,
+                                   # not a runaway -- a wind-governed portal carries 0.9DL+1.5EQ more than 10 times over)
 RUNAWAY_DRIFT = 0.10               # drift ratio from the base (10 %): far beyond any steel frame at its limit point
 RUNAWAY_STRAIN = 1000.0            # max fibre strain / eps_y: about five times the fracture strain of IS 2062 steel
 RUNAWAY_JUMP = 1.0                 # lambda change in ONE converged step (20 elastic steps of the default dlam 0.05)
 RUNAWAY_TERM = "runaway"
+# NL-45: IN_Ex8 (SMF portal, wind-governed, Chennai) 0.9DL +/- 1.5EQ_X climbed smoothly to lambda 9.9955 at 1.3 % drift
+# (917 converged steps, no failure) and the next step (10.004) was discarded as a "runaway" -> SOLVER_FAILURE and a
+# partial gate. A step past RUNAWAY_LAMBDA is a runaway only when it is implausible by itself (a one-step jump, or the
+# previous step already beyond the ceiling); a plausible step that crosses it is recorded and the sweep stops there with
+# termination LAMBDA_CEILING_TERM -> NO_LIMIT_POINT (the structure carries more than 10 x the combination).
+LAMBDA_CEILING_TERM = "lambda_ceiling"
+
+
+def lambda_runaway(lam, lam_prev, lam_jump=RUNAWAY_JUMP) -> bool:
+    """NL-36 / NL-45: a load-factor step that is not a structural state -- not finite, beyond the ceiling with a one-step
+    jump, or beyond it after a step that already was."""
+    if not math.isfinite(lam):
+        return True
+    return abs(lam) > RUNAWAY_LAMBDA and (abs(lam - lam_prev) > lam_jump or abs(lam_prev) > RUNAWAY_LAMBDA)
 
 
 def max_drift_ratio(model):
@@ -212,7 +227,7 @@ def runaway_check(lam, lam_prev, drift=None, strain=None, lam_jump=RUNAWAY_JUMP)
     rec = dict(lambda_=round(float(lam), 4), lambda_prev=round(float(lam_prev), 4),
                drift=(round(float(drift), 5) if drift is not None else None),
                strain_over_eps_y=(round(float(strain), 1) if strain is not None else None))
-    if not math.isfinite(lam) or abs(lam) > RUNAWAY_LAMBDA:
+    if lambda_runaway(lam, lam_prev, lam_jump):
         rec["criterion"] = "|lambda| %.4g > %.0f" % (lam, RUNAWAY_LAMBDA)
     elif abs(lam - lam_prev) > lam_jump:
         rec["criterion"] = "lambda jumped %.4g -> %.4g in one converged step (> %.2f)" % (lam_prev, lam, lam_jump)
@@ -426,6 +441,15 @@ def sweep(model, combo, pres, dlam=0.02, max_steps=600, post_peak=0.85, disp_cap
                             disp={t: ops.nodeDisp(t) for t in _track_nodes(model)})
         elif lam < post_peak * lam_max and step > step_at_max + 3:
             log.append("post-peak branch reached %.0f%% of lambda_u at step %d" % (100 * post_peak, step)); term = "post_peak_drop"; break
+        if abs(lam) >= RUNAWAY_LAMBDA:
+            # NL-45: a plausible step reached the ceiling (recorded above as the peak): the structure carries more than
+            # RUNAWAY_LAMBDA x the combination without a limit point -> NO_LIMIT_POINT
+            log.append("step %d: lambda %.4f reached the sweep ceiling %.0f on a plausible step -- no limit point "
+                       "(the structure carries more than %.0f x this combination)" % (step, lam, RUNAWAY_LAMBDA, RUNAWAY_LAMBDA))
+            term = LAMBDA_CEILING_TERM
+            if hi % frame_every != 0:
+                frames.append(_frame(model, eps_y, hi, lam, d, ys=ys))
+            break
         if abs(d) > d_cap:
             log.append("control displacement cap reached at step %d" % step); term = "disp_cap"; break
         if strain_cap and ys is not None and max(ys.values(), default=0.0) >= strain_cap:

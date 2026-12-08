@@ -77,7 +77,8 @@ STATUS_WORDS = {"NO_LIMIT_POINT": "no limit point", "LIMIT_POINT": "limit point"
 TERM_WORDS = {"time_limit": "time limit", "post_peak_budget": "post-peak step budget", "post_peak_drop": "post-peak drop",
               "step_exhausted": "smallest step reached", "too_many_failures": "repeated failed steps",
               "ductility_cap": "ductility cap", "max_steps": "step budget", "disp_cap": "displacement cap",
-              "runaway": "numerical runaway", "plateau": "plastic plateau", "lambda1_captured": "λ = 1 passed (B-1.2 refresh)"}
+              "runaway": "numerical runaway", "plateau": "plastic plateau", "lambda1_captured": "λ = 1 passed (B-1.2 refresh)",
+              "lambda_ceiling": "λ = 10 ceiling reached (no limit point)"}
 _KEYED = re.compile(r"\b(" + "|".join(sorted((k for k in list(ROLE_WORDS) + list(TERM_WORDS) if "_" in k), key=len,
                                               reverse=True)) + r")\b")
 _STATUS = re.compile(r"\b(" + "|".join(sorted(STATUS_WORDS, key=len, reverse=True)) + r")\b")
