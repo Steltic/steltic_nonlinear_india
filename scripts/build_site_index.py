@@ -116,10 +116,9 @@ def pushover_results(job):
         # a strength (Vmax) only where the curve peaks before δt; the base shear at δt where it is still rising
         h = VP.vmax_to_target(dd)
         if h is None:                                   # no IS-MCE target recorded: the whole-curve peak, as before
-            tail = cap.get("tail_status") or (dd.get("tail") or {}).get("status")
             h = dict(V_over_VB=cap.get("Vmax_over_VB"), V_over_W=cap.get("Vmax_over_W"), kind="whole_curve",
                      is_strength=True, at_target=False, label="Vmax (whole curve)",
-                     lower_bound=(tail == "lower_bound") or str(dd.get("stop_reason") or "").startswith("solver"),
+                     lower_bound=VP.full_lower_bound(dd),
                      target_mm=None, peak_analysed=None)
         lb = bool(h.get("lower_bound"))
         strength = bool(h.get("is_strength"))

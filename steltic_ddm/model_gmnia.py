@@ -62,6 +62,10 @@ class GMNIAModel:
         # "PDelta" so a long axially-restrained beam does not pick up catenary tension (large-displacement
         # Corotational) that the HR model cannot have (IN_Ex10 15 m roof girders: -8 % midspan moment). The DDM
         # sweeps keep Corotational (GMNIA = geometrically nonlinear).
+        # NL-43: transf_type "HR" copies the HR model's own transformation per role (model_opensees.py geomTransf:
+        # P-Delta columns, LINEAR beams) -- the elastic comparisons with the HR forces (gravity-transfer gate, imposed
+        # load reduction). A blanket P-Delta put the rafter thrust x apex sag on every pitched PEB rafter that the HR
+        # Linear beams do not have (IN_Ex4 rafters +2.7 to +6.6 %, gate failed at 1.054).
         self.transf_type = transf_type
         # WP4.5 / WP4.9 India: fy per section (IS 2062 Table 3 band, same steel as pushover/NLRHA) and a separate
         # bow for hollow sections (IS 800 Table 34: 0.002L hollow, 0.001L otherwise)
@@ -108,6 +112,25 @@ class GMNIAModel:
         elif self.oop_dir == "Y":
             y += self.psi * z
         return x, y, z
+
+    def transf_types(self) -> dict:
+        """GMNIA geomTransf tag -> transformation type. `transf_type` on every tag, except "HR": 1 / 2 (columns) the HR
+        tags 1 / 2, 3 and 6 (beams) the HR tag 3, 4 / 5 (braces) the HR transformation of the brace members (else of
+        the columns). Missing HR tags fall back to P-Delta columns / Linear beams (the HR engine's convention)."""
+        if self.transf_type != "HR":
+            t = self.transf_type
+            return {1: t, 2: t, 3: t, 4: t, 5: t, 6: self.deck_beam_transf()}
+        hr = {}
+        for k, v in (getattr(self.nm, "transf", None) or {}).items():
+            try:
+                hr[int(k)] = str(v[0])
+            except (TypeError, ValueError, IndexError):
+                continue
+        col = hr.get(1) or hr.get(2) or "PDelta"
+        beam = hr.get(3) or "Linear"
+        br = [hr[m.transf] for m in self.nm.members if m.kind == "brace" and m.transf in hr]
+        brace = max(set(br), key=br.count) if br else col
+        return {1: hr.get(1, col), 2: hr.get(2, col), 3: beam, 4: brace, 5: brace, 6: beam}
 
     def _transf_for(self, m):
         if m.kind == "col":
@@ -203,13 +226,14 @@ class GMNIAModel:
         for t in self.masters:
             if t not in nm.fixes:
                 ops.fix(t, 0, 0, 1, 1, 1, 0)
-        ops.geomTransf(self.transf_type, 1, 1.0, 0.0, 0.0)
-        ops.geomTransf(self.transf_type, 2, 0.0, 1.0, 0.0)
-        ops.geomTransf(self.transf_type, 3, 0.0, 0.0, 1.0)
-        ops.geomTransf(self.transf_type, 4, 0.0, 1.0, 0.0)
-        ops.geomTransf(self.transf_type, 5, 1.0, 0.0, 0.0)
         self._deck_beams = self.deck_beams()
-        ops.geomTransf(self.deck_beam_transf(), 6, 0.0, 0.0, 1.0)
+        tt = self.transf_types()
+        ops.geomTransf(tt[1], 1, 1.0, 0.0, 0.0)
+        ops.geomTransf(tt[2], 2, 0.0, 1.0, 0.0)
+        ops.geomTransf(tt[3], 3, 0.0, 0.0, 1.0)
+        ops.geomTransf(tt[4], 4, 0.0, 1.0, 0.0)
+        ops.geomTransf(tt[5], 5, 1.0, 0.0, 0.0)
+        ops.geomTransf(tt[6], 6, 0.0, 0.0, 1.0)
         ops.uniaxialMaterial("Elastic", 1, K_TRANS)
         ops.uniaxialMaterial("Elastic", 2, K_ROT)
         self.builder = FiberSectionBuilder(ops, Fy=self.Fy, hardening=self.hardening,

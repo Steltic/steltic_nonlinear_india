@@ -74,3 +74,25 @@ re-run, no re-design (a building that correctly fails an analysis is reported as
   (callables and the runtime records `present` / `load_plan` / `_*` kept, Python shapes restored). What it did is in
   `cfg['_nl_design_state']` and in the HR gravity record's `design_state`. `variant.json` is part of the record's
   input hash. Jobs without a sizer record are unchanged (Ex6-Ex10: no snapshot value differs except `present`).
+
+## NL-43 -- Ex4: the gravity-transfer gate copies the HR transformations (PR #30)
+
+* The gate (and the imposed-load-reduction plan) built the elastic GMNIA with P-Delta on EVERY member. The HR static
+  model it is compared with (`static_model.build_static`, `model_opensees.py`) has P-Delta columns and LINEAR beams.
+  On a pitched PEB rafter the P-Delta beams add rafter thrust x apex sag: every PEB rafter ran 1-7 % above the HR
+  moments, rising along the taper towards the inflection point (Ex1 1.013-1.028, Ex3 1.018-1.053 -- passed only on
+  the noise floor, Ex4 1.027-1.066 -- 22 WI492 segments at 1.052-1.054, gate failed).
+* `GMNIAModel(transf_type="HR")` takes each geomTransf tag's type from the HR replay (columns tags 1/2, beams tag 3
+  for the GMNIA beams and deck beams, braces from the HR brace members; HR convention P-Delta / Linear when the replay
+  has none). `gravity_gate` and `imposed_reduction.build_plan` use it. The DDM sweeps keep Corotational; the transfer
+  gate (small-load elastic) is unchanged. NL-15's reason for leaving Corotational (no deck-beam catenary) still holds.
+
+## NL-44 -- a recovered descending branch is not a lower bound (PR #30)
+
+* Four copies of the "lower bound" rule (pushover report, 3-D viewer via the report, `snl.compare`,
+  `scripts/build_site_index.py`) flagged every stop reason starting with "solver" -- also when the tail ladder then
+  captured the descending branch (tail status `captured`). IN_Ex2 X (solver stop at 162 mm, fine_step on to 404 mm,
+  V = 78 % of Vmax) was reported "a lower bound ... the peak is not established". One rule now
+  (`vmax_policy.full_lower_bound`): tail `lower_bound` -> yes; captured / component_limit / max_drift / not_needed ->
+  no; no tail status -> a solver stop is. The recovered stop reason names where the tail ended
+  ("... recovered by fine_step to u = 404 mm (V = 78% of Vmax)").

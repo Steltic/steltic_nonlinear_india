@@ -201,9 +201,8 @@ LOWER_BOUND_WORDS = "a lower bound: the curve ended in a numerical stop before i
 
 
 def _lower_bound(dd):
-    cap = (dd or {}).get("capacity") or {}
-    tail = cap.get("tail_status") or ((dd or {}).get("tail") or {}).get("status")
-    return tail == "lower_bound" or str((dd or {}).get("stop_reason") or "").startswith("solver")
+    from .vmax_policy import full_lower_bound
+    return full_lower_bound(dd)
 
 
 def _direction_segment(h, d):

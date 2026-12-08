@@ -276,3 +276,57 @@ def test_ex1_cfg_is_the_sized_design_not_the_gold():
     assert cfg["roof_planes"][0]["ridge_sec"] == "CHS139.7X4.5"
     assert cfg["system"] == "NDF" and cfg["seis"]["R"] == 1.5 and cfg["is800_edition"] == "2026"
     assert "TI375-1025X260X14X6" in cfg["custom_sections"]
+
+
+# ------------------------------------------------------------------------------------------- NL-43 HR transformations
+def _tf_nm(transf, brace_tags=()):
+    from types import SimpleNamespace as NS
+    members = [NS(kind="col", transf=1, tag=1), NS(kind="beam", transf=3, tag=2)]
+    members += [NS(kind="brace", transf=t, tag=10 + i) for i, t in enumerate(brace_tags)]
+    return NS(transf=transf, members=members, diaphragms={}, nodes={})
+
+
+def test_hr_mode_copies_the_hr_transformations_linear_beams_pdelta_columns():
+    from steltic_ddm.model_gmnia import GMNIAModel
+    g = GMNIAModel.__new__(GMNIAModel)
+    g.transf_type = "HR"
+    g.nm = _tf_nm({1: ("PDelta", (1, 0, 0)), 2: ("PDelta", (0, 1, 0)), 3: ("Linear", (0, 0, 1))})
+    assert g.transf_types() == {1: "PDelta", 2: "PDelta", 3: "Linear", 4: "PDelta", 5: "PDelta", 6: "Linear"}
+    g.nm = _tf_nm({"1": ("PDelta",), 3: ("Linear",), 7: ("Corotational",)}, brace_tags=(7, 7))
+    assert g.transf_types()[4] == "Corotational" and g.transf_types()[2] == "PDelta"
+    g.nm = _tf_nm({})                                   # no replay transforms: the HR convention
+    assert g.transf_types() == {1: "PDelta", 2: "PDelta", 3: "Linear", 4: "PDelta", 5: "PDelta", 6: "Linear"}
+
+
+def test_other_modes_keep_one_transformation_and_the_deck_beam_rule(monkeypatch):
+    from steltic_ddm.model_gmnia import GMNIAModel
+    g = GMNIAModel.__new__(GMNIAModel)
+    g.transf_type = "Corotational"
+    g.nm = _tf_nm({3: ("Linear",)})
+    monkeypatch.setattr(GMNIAModel, "deck_beam_transf", lambda self: "PDelta")
+    assert g.transf_types() == {1: "Corotational", 2: "Corotational", 3: "Corotational", 4: "Corotational",
+                                5: "Corotational", 6: "PDelta"}
+
+
+def test_the_gravity_comparisons_use_the_hr_transformations():
+    import inspect
+    from steltic_ddm import imposed_reduction, india_checks
+    assert 'transf_type="HR"' in inspect.getsource(india_checks.gravity_gate)
+    assert 'transf_type="PDelta"' not in inspect.getsource(india_checks.gravity_gate)
+    assert 'transf_type="HR"' in inspect.getsource(imposed_reduction.build_plan)
+
+
+# ------------------------------------------------------------------------------------------- NL-44 recovered tails
+def test_a_solver_stop_whose_tail_was_recovered_is_not_a_lower_bound():
+    from pushover.vmax_policy import full_lower_bound
+    from pushover import report_india
+    from snl import compare
+    rec = dict(stop_reason="solver non-convergence at roof u=6.38 in (after 9 step halvings); descending branch "
+                           "recovered by fine_step to u=15.92 in (V = 78% of Vmax)", tail=dict(status="captured"))
+    open_ = dict(stop_reason="solver non-convergence at roof u=24.5 in (after 9 step halvings)",
+                 capacity=dict(tail_status="lower_bound"))
+    bare = dict(stop_reason="solver non-convergence at roof u=1.0 in")
+    for f in (full_lower_bound, report_india._lower_bound, compare.vmax_lower_bound):
+        assert f(rec) is False and f(open_) is True and f(bare) is True
+        assert f(dict(stop_reason="reached max roof drift 10.0% of H", tail=dict(status="max_drift"))) is False
+    assert report_india.stop_reason_mm(rec["stop_reason"]).endswith("to u = 404 mm (V = 78% of Vmax)")

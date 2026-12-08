@@ -214,9 +214,8 @@ def design_header(b):
 def vmax_lower_bound(dd):
     """A pushover direction whose curve ended in a numerical stop: its Vmax is a lower bound, not a capacity (the same
     rule as scripts/build_site_index.py)."""
-    cap = (dd or {}).get("capacity") or {}
-    tail = cap.get("tail_status") or ((dd or {}).get("tail") or {}).get("status")
-    return (tail == "lower_bound") or str((dd or {}).get("stop_reason") or "").startswith("solver")
+    from pushover.vmax_policy import full_lower_bound
+    return full_lower_bound(dd)
 
 
 def floor3(x):

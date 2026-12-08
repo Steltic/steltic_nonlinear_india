@@ -80,7 +80,8 @@ def test_gate_uses_the_hr_p_delta_transformation():
     from steltic_ddm import india_checks as IC
     from steltic_ddm.model_gmnia import GMNIAModel
     assert inspect.signature(GMNIAModel.__init__).parameters["transf_type"].default == "Corotational"
-    assert inspect.getsource(IC.gravity_gate).count('transf_type="PDelta"') == 2
+    # NL-43: the HR model's own transformations (P-Delta columns, Linear beams) -- still no Corotational catenary
+    assert inspect.getsource(IC.gravity_gate).count('transf_type="HR"') == 2
 
 
 def _gold(name):

@@ -223,7 +223,7 @@ def gravity_gate(nm, cfg, cases, tol=0.05, nsub=(2, 4, 4), rigid_end_offset=Fals
     for c in grav:
         label, fD, fL, fLr, lat, _ = c
         g = GMNIAModel(nm, cfg, nsub=nsub, elastic=True, residual="none", out_of_plumb=(None, 0.0), bow=0.0, brace_bow=0.0,
-                       rigid_end_offset=rigid_end_offset, transf_type="PDelta")
+                       rigid_end_offset=rigid_end_offset, transf_type="HR")
         g.build().prepare()
         ops.timeSeries("Linear", 1); ops.pattern("Plain", 1, 1)
         g.apply_gravity(fD, fL, fLr, pres, fS=float((getattr(c, "meta", None) or {}).get("fS") or 0.0),
@@ -237,7 +237,7 @@ def gravity_gate(nm, cfg, cases, tol=0.05, nsub=(2, 4, 4), rigid_end_offset=Fals
         NLL = {}
         if llr and fL and hr and (hr.get("states") or {}).get("Lfloor"):
             g2 = GMNIAModel(nm, cfg, nsub=nsub, elastic=True, residual="none", out_of_plumb=(None, 0.0), bow=0.0,
-                            brace_bow=0.0, rigid_end_offset=rigid_end_offset, transf_type="PDelta")
+                            brace_bow=0.0, rigid_end_offset=rigid_end_offset, transf_type="HR")
             g2.build().prepare()
             ops.timeSeries("Linear", 1); ops.pattern("Plain", 1, 1)
             from snl import hr_gravity as HG
@@ -316,7 +316,7 @@ def gravity_gate(nm, cfg, cases, tol=0.05, nsub=(2, 4, 4), rigid_end_offset=Fals
         b["n_bad"] += int(not r["ok"])
     return dict(ok=ok, tol=tol, summary=summary, rows=rows[:400], groups=list(by_group.values()), worst=worst,
                 n_compared=len(rows), n_bad=len(bad), n_ok_by_floor=n_floor, abs_frac=abs_frac, imposed_load_reduction=llr_note,
-                basis=("linear-elastic GMNIA topology (P-Delta transformation, as the HR static model) at lambda = 1 vs the HR engine's member forces for the same combination "
+                basis=("linear-elastic GMNIA topology (the HR static model transformations: P-Delta columns, Linear beams -- NL-43) at lambda = 1 vs the HR engine's member forces for the same combination "
                        "(design/member_combo_forces.json; member_schedule.csv when absent), +/-5 %, or an absolute difference within "
                        "2 % of the member's plastic capacity at 250 MPa (noise floor)"))
 
