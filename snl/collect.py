@@ -3,7 +3,7 @@
     python -m snl collect <job folder> [--out hinge_params_collected.json]
 
 India fork (owner rulings D3 / D6 / D7). The US step reads hinge backbones and acceptance criteria out of
-AISC 342 / ASCE 41 / AISC 341. India has no foreign design basis and no NL acceptance criteria: IS 800:2007,
+AISC 342 / ASCE 41 / AISC 341. India has no foreign design basis and no NL acceptance criteria: IS 800 (2007 and 2026),
 IS 1893 (Part 1):2016 and IS 18168:2023 tabulate no hinge backbone, and "IS 1893 (Part 1):2016 provides no
 acceptance criteria for nonlinear analysis; results are for information". So what an India NL run
 legitimately takes from the standards -- and what this step reads, checks and cites -- is:
@@ -11,7 +11,7 @@ legitimately takes from the standards -- and what this step reads, checks and ci
   material              IS 2062 (Part 1):2025 Table 3: fu (Rm) and fy (ReH by thickness band) for the grade
   overstrength          IS 18168:2023 Table 1: Ry / Ru for the grade (reference -- capacity design; the NL
                         expected-strength factor stays an EOR input, nl_plan.material.expected_strength_factor)
-  deformation_capacity  IS 800:2007 Section 12: the joint-rotation capacity of the system (0.02 / 0.04 rad) --
+  deformation_capacity  IS 800 Section 12 (2007) / Section 18 (2026): the joint-rotation capacity of the system (0.02 / 0.04 rad) --
                         REFERENCE ONLY, never an acceptance limit
   spectrum              IS 1893 (Part 1):2016 Table 3 Z for the zone, 6.4.2 Sa/g for the soil type, Table 8 I
                         (the NL targets are DBE = (Z/2)·I·Sa/g and MCE = Z·I·Sa/g, never divided by R -- D6)
@@ -72,7 +72,7 @@ HINGE_STATUS = ("modelling assumption -- information / EOR input. IS 800 (2007 a
 HINGE_GROUPS = ("beam_flexure", "column_flexure", "brace_axial")
 
 # The groups a file can carry. `material`, `spectrum` and `damping` are always needed; `overstrength` when
-# IS 18168 Table 1 lists the grade; `deformation_capacity` when IS 800 Section 12 names the system.
+# IS 18168 Table 1 lists the grade; `deformation_capacity` when IS 800 Section 12 (2007) / 18 (2026) states a value for the system.
 GROUP_ORDER = ("material", "overstrength", "deformation_capacity", "spectrum", "damping")
 IS18168_GRADES = ("E250", "E275", "E300", "E350")
 MPA_TO_KSI = 0.1450377

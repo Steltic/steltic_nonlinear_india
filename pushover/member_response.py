@@ -4,7 +4,7 @@ For every beam / column (fibre forceBeamColumn chain) and every brace (corotTrus
   * strain_ratio : max extreme-fibre strain / eps_y over sampled integration points of the member's elements
                    (eps + |kz|·c_y + |ky|·c_z at the bounding-box corner; CHS: eps + sqrt(kz²+ky²)·D/2)
   * chord_rot    : max over both ends of the end rotation relative to the member chord (bending components only,
-                   torsion excluded), rad -- compared with IS 800 §12 joint-rotation capacities as a REFERENCE (D7)
+                   torsion excluded), rad -- compared with IS 800 joint-rotation capacities (2007 §12 / 2026 §18) as a REFERENCE (D7)
   * brace mu     : axial deformation / yield deformation (tension +, shortening -), and the buckled flag
                    (shortening beyond the buckling deformation dc)
 Sampling is explicit (`sample()`), so pushover snapshots and NLRHA frames choose their own cadence.

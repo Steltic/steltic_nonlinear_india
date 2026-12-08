@@ -291,7 +291,7 @@ def main(argv=None):
                                        "records every passage and replaces the placeholder wording with the citation")
     rs.add_argument("job")
     co = sub.add_parser("collect", help="read the IS specification values the analyses rely on (IS 2062 fy / fu, IS 18168 Ry / Ru, "
-                                        "the IS 800 Section 12 joint-rotation capacity, IS 1893 Z / I / Sa/g / damping) out of the IS "
+                                        "the IS 800 joint-rotation capacity (Section 12 in 2007, Section 18 in 2026), IS 1893 Z / I / Sa/g / damping) out of the IS "
                                         "corpus (RAG_API_URL) for this building and write hinge_params_collected.json; the hinge "
                                         "backbones stay modelling assumptions. Do this BEFORE `run`.")
     co.add_argument("job"); co.add_argument("--out", default="hinge_params_collected.json", help="file name written into the job folder")

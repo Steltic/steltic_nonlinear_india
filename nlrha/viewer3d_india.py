@@ -123,7 +123,7 @@ function onSpace(){ playing=!playing; document.getElementById('play').textConten
 let acc=0; function onTick(dt){ if(!playing) return; acc+=dt*speed; const fdt = R().frames.dt; while(acc>=fdt){ acc-=fdt; step++; if(step>=frameCount()){ step=0; } } update(); }
 function memberInfo(e){
   const rec = R(); const lines = [['Length', `${e.L?e.L.toFixed(0):'—'} mm`], ['Level', e._lvl], ['Section', e.sec]];
-  if (e.tag in rec.member_peak) lines.push(['Peak fibre strain ratio ε/εy (this record)', fmt(rec.member_peak[e.tag])], ['Peak chord rotation (this record)', `${fmt(rec.member_rot[e.tag], 4)} rad`], ['IS 800 §12 joint rotation (reference only)', N.reference_rot ? `${N.reference_rot} rad` : '—']);
+  if (e.tag in rec.member_peak) lines.push(['Peak fibre strain ratio ε/εy (this record)', fmt(rec.member_peak[e.tag])], ['Peak chord rotation (this record)', `${fmt(rec.member_rot[e.tag], 4)} rad`], [N.reference_label || 'IS 800 joint rotation (reference only)', N.reference_rot ? `${N.reference_rot} rad` : '—']);
   if (e.tag in rec.link_peak) lines.push(['Peak link shear ductility γ/γy', fmt(rec.link_peak[e.tag])], ['Peak link rotation γ', `${fmt(rec.link_gamma[e.tag], 4)} rad`], ['IS 18168 12.3.3.1 link rotation (reference only)', '0.08 rad']);
   const bi = BR.findIndex(b=>b.tag===e.tag); if (bi >= 0){ const b = BR[bi]; const v = (rec.frames.brace[step]||[])[bi]||0;
     lines.push(['Axial deformation now (+tension)', `${fmt(v, 2)} mm`], ['Δc (buckling) / Δy (tension yield)', `${fmt(b.dc, 2)} / ${fmt(b.dT, 2)} mm`], ['State now', STATE_LABEL[braceState(b, v)]]); }
@@ -218,10 +218,12 @@ def write(outdir, pkg, per_level: dict, modal: dict, numerics: dict, prm=None) -
     if not levels:
         raise RuntimeError("no converged records with viewer frames")
     from pushover import india_materials as IM
+    from snl import is800 as _ED
     ref_rot = IM.reference_rotation(pkg.basis.system).get("value")
     xi = ((numerics or {}).get("damping") or {}).get("xi")
     extra = dict(nlrha_india=dict(levels=levels, braces=braces or [], heights=heights, H=sum(heights or [0]),
                                   linear_drift_ratio=0.004, reference_rot=ref_rot, xi=xi, T1x=modal.get("T1x"), T1y=modal.get("T1y"),
+                                  reference_label="%s %s joint rotation (reference only)" % (_ED.label(), _ED.clause("seismic_section")),
                                   statement=IS_NL_STATEMENT))
     from .record_set import analyses_text
     at = analyses_text(dict(levels={lv: dict(pairs=(v["summary"] or {}).get("n_records") or len(v["records"]),
