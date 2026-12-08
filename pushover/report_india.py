@@ -117,6 +117,16 @@ SHED_MARK_START = "<!-- steltic:shed-base-shear-note -->"
 SHED_MARK_END = "<!-- /steltic:shed-base-shear-note -->"
 
 
+def _diaphragm_note(pkg) -> str:
+    """A declared flexible roof diaphragm modelled rigid (nlrha.india_authority.diaphragm_disclosure), or ''."""
+    try:
+        from nlrha.india_authority import diaphragm_disclosure
+        d = diaphragm_disclosure(str(getattr(pkg, "root", "") or ""))
+    except Exception:                                   # noqa: BLE001 -- a note must never stop the report
+        d = None
+    return "<div class='note'><b>Diaphragm.</b> %s</div>" % html.escape(d["note"]) if d else ""
+
+
 def shed_note_html(shed):
     """Second wave (review E_NL item 15): on a shed the strength coefficient Vmax/W is the headline, not Vmax/VB."""
     return ("%s<div class='note'><b>%s: Vmax/W is the headline here.</b> VB is the R-reduced IS 1893 design base shear, which "
@@ -334,6 +344,7 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
          "<h1>Nonlinear static (pushover) analysis — information</h1>",
          "<p>%s · IS 1893 (Part 1):2016 + Amd 1–2 · %s · IS 2062 · generated %s</p>" % (html.escape(pkg.name), _ED.label(), pkgj["generated"]),
          "<div class='stmt'>%s</div>" % IS_NL_STATEMENT,
+         _diaphragm_note(pkg),
          _provenance(prm, out),
          "<div class='note'>Target displacement δ<sub>t</sub>: coefficient method (C0·C1·C2·Sa·Te²/4π²·g, ASCE 41 form — "
          "no IS procedure exists) with Sa(Te) from the IS 1893 <b>elastic</b> spectrum: IS-DBE = (Z/2)·I·Sa/g, "

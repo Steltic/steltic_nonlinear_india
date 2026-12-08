@@ -119,6 +119,16 @@ def elastic_block(results) -> dict:
     return out
 
 
+def _diaphragm_note(pkg) -> str:
+    """A declared flexible roof diaphragm modelled rigid (india_authority.diaphragm_disclosure), or ''."""
+    try:
+        from .india_authority import diaphragm_disclosure
+        d = diaphragm_disclosure(str(getattr(pkg, "root", "") or ""))
+    except Exception:                                   # noqa: BLE001
+        d = None
+    return "<div class='note'><b>Diaphragm.</b> %s</div>" % html.escape(d["note"]) if d else ""
+
+
 def write_level(outdir, pkg, gm, results, summ, modal, numerics, elapsed_s, prm=None):
     os.makedirs(outdir, exist_ok=True)
     ts = datetime.datetime.now().isoformat(timespec="seconds")
@@ -141,6 +151,7 @@ def write_level(outdir, pkg, gm, results, summ, modal, numerics, elapsed_s, prm=
          "<div class='sub'>%s · IS 1893 (Part 1):2016 + Amd 1–2 7.7.4 · %s · generated %s · %.0f s</div>" % (
              html.escape(pkg.name), _ED.label(), ts, elapsed_s),
          "<div class='stmt'>%s</div>" % IS_NL_STATEMENT,
+         _diaphragm_note(pkg),
          _provenance(prm, os.path.dirname(os.path.abspath(outdir))),
          "<div class='note'>Target: %s. %s</div>" % (html.escape(str(gm.get("target_label"))),
                                                     html.escape(GM_BASIS_INDIA["selection_scaling"])),

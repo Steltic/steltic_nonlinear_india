@@ -504,6 +504,13 @@ def build_india(out_dir, nm, cfg, gate, runs, sensitivity, options, member_table
          '<h1>%s — advanced (GMNIA) analysis</h1>' % _h(name),
          '<div class="meta"><span>%s</span><span>kN · mm · MPa (analysis N-mm, E = 200 000 MPa)</span><span>openseespy GMNIA</span></div>' % now,
          '<div class="flag"><b>%s</b></div>' % _h(is_statement())]
+    try:
+        from nlrha.india_authority import diaphragm_disclosure
+        _dia = diaphragm_disclosure(getattr(nm, "job_dir", None))
+    except Exception:                                   # noqa: BLE001
+        _dia = None
+    if _dia:
+        P.append('<p class="note"><b>Diaphragm.</b> %s</p>' % _h(_dia["note"]))
     # 1 gates
     P.append('<h2>1 · Gates</h2><p>Transfer gate (periods, lateral stiffness): <b>%s</b>. Gravity transfer gate (member forces at λ = 1 vs '
              'the HR design\'s member forces, ±%.0f %%): <b>%s</b> — %s.</p>' % ("ok" if gate.get("ok") else "FAIL", 100 * (gg.get("tol") or 0.05),

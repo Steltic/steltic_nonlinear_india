@@ -657,6 +657,28 @@ def peb_disclosures(job_dir) -> list[dict]:
     return rows
 
 
+def diaphragm_disclosure(job_dir) -> dict | None:
+    """Sweep 1 (2026-12, IN_Ex10): the HR design may declare the roof diaphragm FLEXIBLE (IS 1893 7.6.4), while the NL
+    models (pushover, NLRHA, DDM) tie each level with a rigid diaphragm, as the HR engine's own analysis model does. A
+    flexible-deck model needs the deck's in-plane shear stiffness, which the package does not carry -- so the rigid
+    model is kept and stated. None when the design declares no flexible diaphragm."""
+    snap = _read_json(os.path.join(str(job_dir or ""), "design", "cfg_snapshot.json")) or {}
+    d764 = snap.get("diaphragm_7_6_4") if isinstance(snap.get("diaphragm_7_6_4"), dict) else {}
+    declared = str(d764.get("declared") or snap.get("diaphragm") or "").lower()
+    if declared != "flexible":
+        return None
+    basis = str(d764.get("basis") or d764.get("note") or "").strip()
+    return dict(id="diaphragm_flexible_modelled_rigid", found=True, disclosed=True, declared="flexible",
+                diaphragm_type=snap.get("diaphragm_type"), design_basis=basis[:400] or None,
+                note=("The HR design declares the roof diaphragm FLEXIBLE (IS 1893 (Part 1):2016 7.6.4%s) and gives the "
+                      "storey shear to the braced lines by tributary width. The nonlinear models (pushover, NLRHA, DDM) "
+                      "tie the roof with a RIGID diaphragm, as the HR engine's own analysis model does: the storey shear "
+                      "goes to the braced lines by stiffness, and the whole roof resists torsion. A flexible-deck model "
+                      "would need the deck's in-plane shear stiffness, which the design package does not give. Read the "
+                      "results with this in mind; they are information.") % (
+                          ", %s" % str(snap.get("diaphragm_type")).replace("_", " ") if snap.get("diaphragm_type") else ""))
+
+
 def method_disclosures(job_dir) -> list[dict]:
     """NL-21 method choices read back from the analysis packages: elastic gravity members (with their yield check) and
     record trimming. Empty when the job has no packages yet."""
@@ -676,6 +698,9 @@ def method_disclosures(job_dir) -> list[dict]:
     if trims and trims[0].get("method") not in (None, "none"):
         rows.append(dict(id="record_trimming", found=True, disclosed=True, method=trims[0].get("method"),
                          free_vib_s=trims[0].get("free_vib_s"), note=trims[0].get("basis")))
+    dia = diaphragm_disclosure(job_dir)
+    if dia:
+        rows.append(dia)
     rows += peb_disclosures(job_dir)
     rows += ddm_model_disclosures(job_dir)
     stops = ddm_solver_stop_rows(job_dir)
