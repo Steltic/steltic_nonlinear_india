@@ -63,8 +63,39 @@ def _combo_forces(job_dir):
     return out
 
 
+def _ele_length(tag):
+    try:
+        a, b = ops.eleNodes(tag)
+        return math.dist(ops.nodeCoord(a), ops.nodeCoord(b))
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
+def interior_peaks(f, L, rel=1e-6):
+    """NL-46: |M| at the interior extremum of a sub-element under a uniform transverse load, about local y and local z
+    (0.0 where there is none). The load per length is the end-shear imbalance, w = -(V_i + V_j) / L, so the moment is
+    the parabola through the end forces: about y M(x) = -(M_yi + V_zi x + w_z x^2 / 2), about z
+    M(x) = -(M_zi - V_yi x - w_y x^2 / 2), extremum at x* = -V_i / w inside (0, L). Exact for a linear element with a
+    beamUniform load (checked: simply supported wL^2/8, fixed-fixed wL^2/24, propped 9wL^2/128 at 3L/8)."""
+    if not L or L <= 0:
+        return 0.0, 0.0
+    out = []
+    for vi, vj, mi, sgn in ((f[2], f[8], f[4], +1.0), (f[1], f[7], f[5], -1.0)):
+        w = -(vi + vj) / L
+        if abs(w) * L <= rel * (abs(vi) + abs(vj) + 1e-12):
+            out.append(0.0); continue
+        x = -vi / w
+        if not (0.0 < x < L):
+            out.append(0.0); continue
+        out.append(abs(-(mi + sgn * (vi * x + w * x * x / 2.0))))
+    return out[0], out[1]
+
+
 def member_forces(g, lam_scale=1.0):
-    """Per member: max |N| (compression +), max |M_major|, max |M_minor|, max |V| over its sub-element ends (N, N·mm)."""
+    """Per member: max |N| (compression +), max |M_major|, max |M_minor|, max |V| over its sub-elements (N, N·mm). NL-46:
+    the moments include each sub-element's interior extremum under its uniform load (interior_peaks), not only its end
+    values -- the HR member moment is the maximum along the member (11 stations, nseg = 10); with 2 beam
+    sub-elements the gate read IN_Ex9 roof rafter 64 at 309.8 against 329.5 kN-m (0.940)."""
     out = {}
     for e in g.elems:
         try:
@@ -75,7 +106,8 @@ def member_forces(g, lam_scale=1.0):
             continue
         N = max(f[0], -f[6])                      # OpenSees localForce: +N at end i = compression (as column_gravity_axials)
         Nabs = max(abs(f[0]), abs(f[6]))
-        My = max(abs(f[4]), abs(f[10])); Mz = max(abs(f[5]), abs(f[11]))
+        My_in, Mz_in = interior_peaks(f, _ele_length(e["tag"]))
+        My = max(abs(f[4]), abs(f[10]), My_in); Mz = max(abs(f[5]), abs(f[11]), Mz_in)
         V = max(math.hypot(f[1], f[2]), math.hypot(f[7], f[8]))
         kind = e["kind"]
         # major axis: beams (transf 3, depth along local z) bend about local y; columns (depth along local y) about z
