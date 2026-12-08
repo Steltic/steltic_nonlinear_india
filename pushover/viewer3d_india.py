@@ -96,7 +96,8 @@ function update(){
   applyDeformation(floorsAt(step)); const st = paint(step);
   const d = D(); const [u, V] = curveAt(step); const lab = (F().label||[])[step];
   document.getElementById('stepU').textContent = `${lab ? lab+' · ' : ''}roof ${fmt(u,1)} mm · V ${fmt(V,0)} kN`;
-  const story = F().story[step]; const dr = []; let prev = 0; story.forEach((x,i)=>{ dr.push((x-prev)/P.heights[i]); prev = x; });
+  const story = F().story[step]; let dr = []; let prev = 0; story.forEach((x,i)=>{ dr.push((x-prev)/P.heights[i]); prev = x; });
+  if (F().dr && F().dr[step]) dr = F().dr[step];          // NL-40: column-chord drifts saved by the push
   document.getElementById('stepStats').innerHTML = rows([['Direction', DK[di]], ['Step', LITE ? (lab||'') : `${step+1} of ${n} shown (${d.n_steps} analysed)`],
     ['Roof displacement', `${fmt(u,1)} mm (${pct(u/P.H)} of H)`], ['Base shear', `${fmt(V,0)} kN`], ['V / VB', d.VB_kN ? fmt(V/d.VB_kN,2) : '—'],
     ['Max storey drift now', pct(Math.max(...dr.map(Math.abs)))]]);
@@ -252,6 +253,8 @@ def data_from_run(pkg, runs: dict, results: dict, brace_dims: dict | None = None
         samples = rec.get("members") or []
         eg = rec.get("elastic") or []
         fr = dict(ci=idx, story=[[_r(u * MM, 2) for u in rec["story_u"][i]] for i in idx], m=[], b_mu=[], b_bk=[], l=[], eg=[])
+        if rec.get("story_drift") and len(rec["story_drift"]) == n:     # NL-40: column-chord drifts
+            fr["dr"] = [[_r(v, 6) for v in rec["story_drift"][i]] for i in idx]
         for i in idx:
             smp = samples[i] if i < len(samples) else {}
             m, b, l = smp.get("m") or {}, smp.get("b") or {}, smp.get("l") or {}

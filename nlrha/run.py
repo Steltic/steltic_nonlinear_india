@@ -59,11 +59,11 @@ TRIM_BASIS = ("record trimmed to its significant duration: 5-95 % Arias intensit
 
 
 def residual_drift(acc, n, at_end, converged=True):
-    """Per storey: max over the two edges and X/Y of |mean signed drift| over the last part of the free vibration
+    """Per storey: max over its drift chords (NL-40; formerly the two edges) and X/Y of |mean signed drift| over the last part of the free vibration
     (acc = summed signed drifts, n samples); the instantaneous end value when nothing was averaged (NL-21)."""
     if not n or not converged:
         return np.asarray(at_end, float)
-    return np.max(np.abs(np.asarray(acc, float) / n), axis=1)
+    return np.array([float(np.max(np.abs(np.asarray(a, float) / n))) if len(a) else 0.0 for a in acc])
 
 
 def trim_mode() -> str:
@@ -139,7 +139,18 @@ def run_record(pkg, prm, ch16, PG, loads, rec, xi, elastic_eles_cb, dt_max=0.02,
     resid_n = 0
     t = 0.0
     lv = _edge_nodes(pkg); H = [lv[0][1]] + [lv[i][1] - lv[i - 1][1] for i in range(1, len(lv))]
-    resid_acc = np.zeros((len(lv), 4))
+    # NL-40: storey drift per column chord (the columns from a level down to the next diaphragm level or the supports,
+    # edge columns included): a side-by-side level (IN_Ex9 lean-to) is measured against what it stands on
+    chords = NM.drift_chords(pkg)
+    ch_top = [[c[1] for c in chords if c[0] == i] for i in range(len(lv))]
+    ch_bot = [[c[2] for c in chords if c[0] == i] for i in range(len(lv))]
+    ch_dz = [np.array([c[3] for c in chords if c[0] == i], float).reshape(-1, 1) for i in range(len(lv))]
+
+    def _chord_d(i):
+        uT = np.array([[NM._u(n, 1), NM._u(n, 2)] for n in ch_top[i]], float).reshape(-1, 2)
+        uB = np.array([[NM._u(n, 1), NM._u(n, 2)] for n in ch_bot[i]], float).reshape(-1, 2)
+        return (uT - uB) / ch_dz[i]                                   # signed, (n_chords, 2)
+    resid_acc = [np.zeros(2 * len(ch_top[i])) for i in range(len(lv))]
     hz = sorted(hinges); K0 = {t: hinges[t]["K0"] for t in hz}
     cols = [e["tag"] for e in pkg.model.elements if "etype" not in e and NM.member_kind(pkg, e) == "col"]
     peak_drift = np.zeros((len(lv), 2)); peak_roof = np.zeros(2)
@@ -188,16 +199,14 @@ def run_record(pkg, prm, ch16, PG, loads, rec, xi, elastic_eles_cb, dt_max=0.02,
             if dt_cur < dt_max and n_ok_since_cut >= 8:                  # grow back towards the nominal step
                 dt_cur = min(dt_max, dt_cur * 2); n_ok_since_cut = 0
         step += 1
-        # drifts at both edges, both directions (16.4.1.2)
-        prev = np.zeros((2, 2))
+        # storey drifts per column chord (edge columns included; NL-40), both directions
         in_tail = t >= t_resid0 - 1e-9
-        for i, (k, z, master, nA, nB) in enumerate(lv):
-            uA = np.array([ops.nodeDisp(nA, 1), ops.nodeDisp(nA, 2)]); uB = np.array([ops.nodeDisp(nB, 1), ops.nodeDisp(nB, 2)])
-            dA = np.abs(uA - prev[0]) / H[i]; dB = np.abs(uB - prev[1]) / H[i]
-            peak_drift[i] = np.maximum(peak_drift[i], np.maximum(dA, dB))
+        for i in range(len(lv)):
+            d = _chord_d(i)
+            if len(d):
+                peak_drift[i] = np.maximum(peak_drift[i], np.abs(d).max(axis=0))
             if in_tail:                                     # NL-21: signed drifts over the end of the free vibration
-                resid_acc[i] += np.concatenate([(uA - prev[0]) / H[i], (uB - prev[1]) / H[i]])
-            prev = np.array([uA, uB])
+                resid_acc[i] += d.ravel()
         if in_tail:
             resid_n += 1
         roof = lv[-1][2]; ur = np.array([ops.nodeDisp(roof, 1), ops.nodeDisp(roof, 2)])
@@ -246,10 +255,10 @@ def run_record(pkg, prm, ch16, PG, loads, rec, xi, elastic_eles_cb, dt_max=0.02,
                 d = ops.eleResponse(sample_brace, "deformation"); f = ops.eleResponse(sample_brace, "axialForce")
                 brace_hist.append((d[0] if d else 0.0, f[0] if f else 0.0))
     # residual drift (structure at rest after free vibration)
-    prev = np.zeros((2, 2)); resid_end = np.zeros(len(lv))
-    for i, (k, z, master, nA, nB) in enumerate(lv):
-        uA = np.array([ops.nodeDisp(nA, 1), ops.nodeDisp(nA, 2)]); uB = np.array([ops.nodeDisp(nB, 1), ops.nodeDisp(nB, 2)])
-        resid_end[i] = max(np.max(np.abs(uA - prev[0])), np.max(np.abs(uB - prev[1]))) / H[i]; prev = np.array([uA, uB])
+    resid_end = np.zeros(len(lv))
+    for i in range(len(lv)):
+        d = _chord_d(i)
+        resid_end[i] = float(np.abs(d).max()) if len(d) else 0.0
     resid = residual_drift(resid_acc, resid_n, resid_end, converged)
     out = dict(record=rec["id"], label="%s %s (%s)" % (rec.get("earthquake") or rec["id"], rec.get("station") or "", rec.get("year") or "?"), sf=sf, x_comp=rec["x_comp"],
                converged=converged, reason=reason, steps=step, fails=fails, seconds=time.time() - t0,

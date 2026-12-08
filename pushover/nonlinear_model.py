@@ -158,6 +158,72 @@ def levels(pkg):
     return [(k + 1, z, m, s) for k, (z, m, s) in enumerate(out)]
 
 
+def drift_chords(pkg):
+    """NL-40: storey-drift chords per diaphragm level -- [(i, top, bottom, dz)] with i the index in levels(pkg).
+    From every node of a level (its master and slaves) the column elements are followed DOWN, through nodes that
+    belong to no diaphragm, to the first node of ANOTHER level or a support: the drift of level i is then
+    max |u_top - u_bottom| / dz over its chords. A side-by-side level (IN_Ex9 2026: a lean-to roof at 5 m beside the
+    hall roof at 8 m) is measured against what it stands on, not against the level listed below it, and the edge
+    columns (IS 1893 7.11.1.1 / 16.4.1.2 'along the edges') are among the chords. A level no column reaches gets one
+    chord from its master to the level listed below it (or the ground), the earlier stacked reading."""
+    lv = levels(pkg)
+    nodes = getattr(pkg.model, "nodes", None) or {}
+    lvl_of = {}
+    for i, (k, z, m, sl) in enumerate(lv):
+        for n in [m] + list(sl):
+            lvl_of.setdefault(n, i)
+    base = set(getattr(pkg.model, "fixes", None) or {})
+    down = {}
+    for e in (getattr(pkg.model, "elements", None) or []) if nodes else []:
+        if "etype" in e or member_kind(pkg, e) != "col":
+            continue
+        a, b = e["n1"], e["n2"]
+        if abs(nodes[a][2] - nodes[b][2]) < 1e-6:
+            continue
+        lo, hi = (a, b) if nodes[a][2] < nodes[b][2] else (b, a)
+        down.setdefault(hi, []).append(lo)
+    out = set()
+    for top, i in lvl_of.items():
+        stack, seen = list(down.get(top, [])), set()
+        while stack:
+            n = stack.pop()
+            if n in seen:
+                continue
+            seen.add(n)
+            j = lvl_of.get(n)
+            if j is not None and j == i:
+                continue                                  # same level (a column inside one diaphragm): not a storey
+            if j is not None or n in base:
+                dz = nodes[top][2] - nodes[n][2]
+                if dz > 1e-6:
+                    out.add((i, top, n, dz))
+                continue
+            stack.extend(down.get(n, []))
+    chords = sorted(out)
+    have = {c[0] for c in chords}
+    for i, (k, z, m, sl) in enumerate(lv):
+        if i not in have:
+            if i == 0:
+                chords.append((0, m, None, z))
+            else:
+                chords.append((i, m, lv[i - 1][2], z - lv[i - 1][1]))
+    return sorted(chords, key=lambda c: (c[0], c[1], -1 if c[2] is None else c[2]))
+
+
+def _u(n, dof):
+    return 0.0 if n is None else ops.nodeDisp(n, dof)
+
+
+def chord_drifts(chords, nlev, dof, signed=False):
+    """Per level: max |drift| over its chords in global `dof` (signed=True: the signed drift of largest magnitude)."""
+    best = [0.0] * nlev
+    for i, top, bot, dz in chords:
+        d = (_u(top, dof) - _u(bot, dof)) / dz
+        if abs(d) > abs(best[i]):
+            best[i] = d
+    return best if signed else [abs(d) for d in best]
+
+
 def gravity_loads(pkg, prm, verbose=True):
     """India: IS seismic weight per level (pushover.india_model, WP4.8). USA scaffolding:
     1.1*(QD + 0.25*QL) per level (ASCE 41 7.2.2 form), QD from the recorded seismic mass (D + cladding),
@@ -672,13 +738,22 @@ def modal_pattern(pkg, direction, nmodes=12, min_meff_frac=0.05, min_T=DEFAULT_M
         print("[modal_pattern %s] selected mode %d T=%.3fs (%.0f%% mass, aligned, pool=%s) "
               "from %d eigenmodes (min_T=%.3fs)"
               % (direction.upper(), mode, T, 100.0 * best["frac"], pool_tag, nmodes, min_T))
-    sgn = 1.0 if phi[max(phi)] >= 0 else -1.0
-    denom = abs(phi[max(phi)]) or 1.0
-    phi = {k: sgn * v / denom for k, v in phi.items()}         # roof ordinate = +1
+    # NL-40: the CONTROL level is the one with the largest modal ordinate (the top level unless another moves >= 5 %
+    # more): IN_Ex9 2026 Y -- the governing mode is the lean-to's sway (lean-to roof ordinate ~10 x the hall roof's);
+    # pushing the hall roof could not follow the lean-to's SCBF bay past its peak (non-convergence at roof u = 12 mm
+    # with the lean-to at 3 m)
+    top = max(phi)
+    kc = max(phi, key=lambda k: abs(phi[k]))
+    if abs(phi[kc]) <= 1.05 * abs(phi[top]):
+        kc = top
+    sgn = 1.0 if phi[kc] >= 0 else -1.0
+    denom = abs(phi[kc]) or 1.0
+    phi = {k: sgn * v / denom for k, v in phi.items()}         # control-level ordinate = +1 (the roof unless NL-40)
     F = {k: pkg.model.masses[m][m_idx] * phi[k] for k, z, m, s in lv}
     s = sum(F.values()) or 1.0
     F = {k: v / s for k, v in F.items()}
-    return dict(T1=T, mode=mode, meff_frac=meff / Mtot if Mtot > 0 else 0.0, phi=phi, F=F,
+    return dict(T1=T, mode=mode, meff_frac=meff / Mtot if Mtot > 0 else 0.0, phi=phi, F=F, ctrl_level=kc,
+                ctrl_is_top=(kc == top),
                 masses={k: pkg.model.masses[m][m_idx] for k, z, m, s in lv},
                 nmodes_searched=nmodes, modal_aligned=bool(best["aligned"]),
                 modal_warn=mass_soft or t_soft, modal_pool=pool_tag,
@@ -756,7 +831,9 @@ def pushover(pkg, hinges, direction, loads, prm, max_roof_drift=0.08, dU0=None, 
         raise RuntimeError("gravity stage failed in nonlinear model (%d)" % ok)
     pat = modal_pattern(pkg, direction)
     lv = levels(pkg); dof = 1 if direction.upper() == "X" else 2
-    roof = lv[-1][2]; H = lv[-1][1]
+    ci = next((i for i, l in enumerate(lv) if l[0] == pat.get("ctrl_level", lv[-1][0])), len(lv) - 1)
+    roof = lv[ci][2]; H = lv[ci][1]                       # NL-40: the control level (the roof unless another governs)
+    chords = drift_chords(pkg)
     dU0 = dU0 or H / 1500.0
     dU_coarse, u_fine_until = dU0, 0.0
     if target_estimator is not None:
@@ -775,7 +852,7 @@ def pushover(pkg, hinges, direction, loads, prm, max_roof_drift=0.08, dU0=None, 
     ops.integrator("DisplacementControl", roof, dof, dU0); ops.analysis("Static")
     fixed = [t for t, fl in pkg.model.fixes.items() if fl[dof - 1] == 1]
     cols = [e["tag"] for e in pkg.model.elements if "etype" not in e and member_kind(pkg, e) == "col"]
-    rec = dict(u=[], V=[], story_u=[], hinge_pl=[], hinge_M=[], col_N=[], members=[])
+    rec = dict(u=[], V=[], story_u=[], story_drift=[], hinge_pl=[], hinge_M=[], col_N=[], members=[])
     hz = sorted(hinges)
     K0 = [hinges[t]["K0"] for t in hz]
     B = [max(hinges[t]["spec"].b_pl, 1e-9) for t in hz]
@@ -787,6 +864,7 @@ def pushover(pkg, hinges, direction, loads, prm, max_roof_drift=0.08, dU0=None, 
         V = -sum(ops.nodeReaction(t, dof) for t in fixed)
         rec["u"].append(ops.nodeDisp(roof, dof)); rec["V"].append(V)
         rec["story_u"].append([ops.nodeDisp(m, dof) for k, z, m, s in lv])
+        rec["story_drift"].append(chord_drifts(chords, len(lv), dof, signed=True))
         pl, MM = [], []
         for i, t in enumerate(hz):
             if hinges[t]["kind"] == "brace":
@@ -869,4 +947,8 @@ def pushover(pkg, hinges, direction, loads, prm, max_roof_drift=0.08, dU0=None, 
     return dict(direction=direction, H=H, col_tags=cols, tail=tail, dU_fine=dU_fine_used,
                 u_fine_until=u_fine_until,
                 gravity_table_QG=[r["QG_kip"] for r in (gravity_table or [])], heights=[lv[0][1]] + [lv[i][1] - lv[i - 1][1] for i in range(1, len(lv))],
-                pattern=pat, rec=rec, hinge_tags=hz, stop_reason=stop_reason, Vmax=Vmax, roof_node=roof)
+                pattern=pat, rec=rec, hinge_tags=hz, stop_reason=stop_reason, Vmax=Vmax, roof_node=roof,
+                control=dict(level=lv[ci][0], z=lv[ci][1], node=roof, is_top=(ci == len(lv) - 1), n_levels=len(lv),
+                             phi=dict(pat.get("phi") or {})),
+                drift_basis="column chords (NL-40): per level, max |u_top - u_bottom| / dz over the columns from that "
+                            "level down to the next diaphragm level or the supports")

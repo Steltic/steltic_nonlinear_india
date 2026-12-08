@@ -127,6 +127,22 @@ def _diaphragm_note(pkg) -> str:
     return "<div class='note'><b>Diaphragm.</b> %s</div>" % html.escape(d["note"]) if d else ""
 
 
+def control_note(run) -> str:
+    """NL-40: '' when the push is controlled at the top level, else what the control node is and why."""
+    c = (run or {}).get("control") or {}
+    if not c or c.get("is_top", True):
+        return ""
+    phi = c.get("phi") or {}
+    top = max(phi) if phi else None
+    return ("The push is controlled at level %s (z = %.0f mm), not the top level: the governing mode (mode %s) moves that "
+            "level most (top-level ordinate %s of it), so the capacity curve, δt and the 'control level' column are that "
+            "level's displacement. IS 1893 gives no pushover procedure; the ASCE 41 form puts the control node at the roof, "
+            "which cannot follow a mode another level dominates (side-by-side diaphragms, e.g. a lean-to beside a "
+            "hall). Storey drifts are per column chord, each level against what it stands on."
+            % (c.get("level"), float(c.get("z") or 0.0) * IN_TO_MM, (run.get("pattern") or {}).get("mode"),
+               ("%.2f" % phi[top]) if top is not None else "—"))
+
+
 def shed_note_html(shed):
     """Second wave (review E_NL item 15): on a shed the strength coefficient Vmax/W is the headline, not Vmax/VB."""
     return ("%s<div class='note'><b>%s: Vmax/W is the headline here.</b> VB is the R-reduced IS 1893 design base shear, which "
@@ -335,7 +351,7 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
             curve_u_in=[float(x) for x in run["rec"]["u"]], curve_V_kip=[float(x) for x in run["rec"]["V"]],
             curve_u_mm=[float(x) * IN_TO_MM for x in run["rec"]["u"]], curve_V_kN=[float(x) * KIP_TO_KN for x in run["rec"]["V"]],
             nsp={lv: dict(n, target_disp_mm=n["target_disp_in"] * IN_TO_MM) for lv, n in r["nsp"].items()},
-            capacity=r["capacity"], response=r["resp"])
+            capacity=r["capacity"], response=r["resp"], control=run.get("control"), drift_basis=run.get("drift_basis"))
     os.makedirs(out, exist_ok=True)
     jp = os.path.join(out, "pushover_package.json")
     json.dump(pkgj, open(jp, "w", encoding="utf-8"), indent=1, default=str)
@@ -378,8 +394,11 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
         h.append("<p><b>%s</b>: Vmax = %s kN (%s); curve end %s mm, μ(end) = %s; stop: %s</p>" % (
             d, _f(cap["Vmax_kN"], 0), ratios, _f(cap["u_end_in"] * IN_TO_MM, 0),
             _f(cap["mu_end"], 2), html.escape(str(stop_reason_mm(cap["stop_reason"])))))
-        h.append("<table><tr><th>level</th><th>roof (mm)</th><th>V (kN)</th><th>V/VB</th><th>max storey drift</th>"
-                 "<th>member groups yielded</th><th>brace groups yielded (T)</th><th>braces buckled</th><th>max chord rot (rad)</th><th>%s §%s ref (rad)</th></tr>" % (_ED.label(), _ED.clause("seismic_section").split()[-1]))
+        ctl = control_note(runs[d])
+        if ctl:
+            h.append("<div class='note'><b>Control node (%s).</b> %s</div>" % (d, html.escape(ctl)))
+        h.append("<table><tr><th>level</th><th>%s (mm)</th><th>V (kN)</th><th>V/VB</th><th>max storey drift</th>"
+                 "<th>member groups yielded</th><th>brace groups yielded (T)</th><th>braces buckled</th><th>max chord rot (rad)</th><th>%s §%s ref (rad)</th></tr>" % ("control level" if ctl else "roof", _ED.label(), _ED.clause("seismic_section").split()[-1]))
         for lv, a in r["resp"].items():
             mg = (a.get("members") or {}).get("member_groups") or []
             mx = max((g["chord_rot_max_rad"] for g in mg), default=None)
