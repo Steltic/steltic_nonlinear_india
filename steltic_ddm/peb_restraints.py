@@ -54,6 +54,28 @@ def _pos(v):
     return v if v > 0 and math.isfinite(v) else None
 
 
+_MO_FIELDS = ("Ky", "Ly_mm", "LLT_sag_mm", "LLT_hog_mm")
+
+
+def member_override(cfg, m):
+    """(fields, keys) of cfg['member_overrides'] for one HR element, resolved as the HR engine resolves them
+    (steltic_india design_pipeline.member_override): keys '<SECTION>', 'column|beam|brace:<SECTION>',
+    '<kind>:<SECTION>', '<role>:<SECTION>', 'e<tag>' -- the more specific key wins field by field. NL-39b: IN_Ex9
+    2026 declares its girt / fly-brace lengths per role and section ('gravity_col:NPB400X180X66.31' Ly_mm 3000)."""
+    mo = (cfg or {}).get("member_overrides") or {}
+    out, used = {}, []
+    if not isinstance(mo, dict) or not mo:
+        return out, used
+    sec, kind, role = str(getattr(m, "section", "") or ""), str(m.kind), str(m.role)
+    i8 = {"col": "column", "beam": "beam", "brace": "brace"}.get(kind, kind)
+    for k in (sec, "%s:%s" % (i8, sec), "%s:%s" % (kind, sec), "%s:%s" % (role, sec), "e%d" % int(m.tag)):
+        v = mo.get(k)
+        if isinstance(v, dict):
+            out.update({f: v[f] for f in _MO_FIELDS if v.get(f) is not None})
+            used.append(k)
+    return out, used
+
+
 def _springs_by_node(nm):
     out = set()
     for a in getattr(nm, "springs", None) or []:
@@ -486,7 +508,7 @@ def rolled_source(nm, cfg):
       columns  every column element whose role has K_factors Ky < 1 -- the design's out-of-plane buckling length
                Ky x L counts intermediate restraint (girts / fly braces). Lateral restraint (weak-axis direction, to a
                rigid stud on the element's chord) at k x Ky x L from the element's foot, exactly the HR flexural basis.
-               Also every column element with a cfg['member_overrides']['e<tag>'] Ly_mm shorter than it (NL-39,
+               Also every column element with a cfg['member_overrides'] Ly_mm (member_override: e<tag> > role:section > kind:section > section) shorter than it (NL-39,
                IN_Ex10 2026-12: wall columns on girts declared per element, K_factors Ky = 1 for their role); the
                shorter spacing governs. Torsional restraint at the stations only where that element's
                member_overrides LLT_sag_mm and LLT_hog_mm are both <= the spacing (both flanges held); else none --
@@ -526,6 +548,15 @@ def rolled_source(nm, cfg):
         if not lines:
             continue
         fly = sp.get("fly")
+        if not fly:
+            # NL-39b (IN_Ex9 2026): the roof LTB lengths declared per role and section in cfg['member_overrides']
+            # ('roof:<SECTION>' LLT_hog_mm -- the bottom-flange length, the fly-brace spacing); the shortest governs
+            fl = [(v, "/".join(k)) for v, k in ((_pos(member_override(cfg, m)[0].get("LLT_hog_mm")), member_override(cfg, m)[1])
+                                                for ms_ in lines.values() for m in ms_) if v]
+            if fl:
+                fly, k_ = min(fl)
+                sp["fly"] = fly
+                src["fly"] = "cfg['member_overrides'] %s LLT_hog_mm (the design's bottom-flange LTB length, fly-brace spacing)" % k_
         rafter_abs[idx] = dict(
             fly=sorted(set(round(a, 3) for a in _side_positions(lo, ridge, dz, fly) + _side_positions(hi, ridge, dz, fly))),
             purlin=sorted(set(round(a, 3) for a in _side_positions(lo, ridge, dz, sp.get("purlin")) +
@@ -537,9 +568,8 @@ def rolled_source(nm, cfg):
             chains[cid] = dict(kind="rafter", plane=idx, members=[cid])
             n_raf += 1
     # ---- columns with a declared out-of-plane restraint (K_factors Ky < 1, or a per-element
-    #      cfg['member_overrides']['e<tag>'] Ly_mm shorter than the element -- NL-39, IN_Ex10 2026-12 wall columns)
+    #      member_overrides Ly_mm (resolved as the HR engine does) shorter than the element -- NL-39, IN_Ex10 2026-12 wall columns)
     K = cfg.get("K_factors") or {}
-    MO = cfg.get("member_overrides") or {}
     n_col_mo = n_col_tors = 0
     for m in nm.members:
         if m.kind != "col":
@@ -549,8 +579,9 @@ def rolled_source(nm, cfg):
             Ky = float(kk.get("Ky")) if isinstance(kk, dict) and kk.get("Ky") is not None else None
         except (TypeError, ValueError):
             Ky = None
-        mo = MO.get("e%d" % int(m.tag))
-        mo = mo if isinstance(mo, dict) else {}
+        mo, mo_keys = member_override(cfg, m)
+        if _pos(mo.get("Ky")):
+            Ky = _pos(mo.get("Ky"))                              # an override Ky wins over K_factors[role] (HR engine)
         ly = _pos(mo.get("Ly_mm"))
         a, b = (m.n1, m.n2) if nodes[m.n1][2] <= nodes[m.n2][2] else (m.n2, m.n1)
         H = nodes[b][2] - nodes[a][2]
@@ -560,7 +591,7 @@ def rolled_source(nm, cfg):
         if Ky and Ky < 1.0:
             cands.append((Ky * H, "K_factors[%s] Ky = %.4g" % (m.role, Ky)))
         if ly and ly < H - END_TOL_MM:
-            cands.append((ly, "member_overrides e%d Ly_mm = %g" % (int(m.tag), ly)))
+            cands.append((ly, "member_overrides %s Ly_mm = %g" % ("/".join(mo_keys), ly)))
         if not cands:
             continue
         s, s_src = min(cands)
