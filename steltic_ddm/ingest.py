@@ -7,7 +7,9 @@ Sources, in order of authority:
                            rigidDiaphragm groups. Parsed line by line; the engine is NOT needed for this.
   2. design/member_schedule.csv -- ele_tag -> section label + member kind (the replay has properties only).
   3. design/calc_package.json   -- section/role groups + the agent's member-based D/C (for comparison).
-  4. cfg.py             -- exec'd with the Steltic engine on sys.path to regenerate loads/combos.
+  4. cfg.py             -- exec'd with the Steltic engine on sys.path to regenerate loads/combos; for a job the
+                           PEB sizer designed, with its variant.json constant overrides and cfg_patch and the
+                           design's final design/cfg_snapshot.json values (NL-42, load_cfg).
 
 Steltic conventions decoded here (engine3d.add_column / add_beam):
   geomTransf 1 (vecxz 1,0,0) -> column strong axis resists Y ; 2 (0,1,0) -> strong axis resists X ;
@@ -242,7 +244,11 @@ def load_cfg(job_dir, steltic_engine_dir=None):
         import engine3d  # noqa: F401
     except ImportError:
         raise ImportError("Steltic's steel_engine is not importable -- pass steltic_engine_dir or set STELTIC_ENGINE_DIR")
-    src = open(os.path.join(job_dir, "cfg.py")).read()
+    src = open(os.path.join(job_dir, "cfg.py"), encoding="utf-8").read()
+    variant = _read_variant(job_dir)
+    code = compile(src, "cfg.py", "exec")
+    if variant.get("overrides"):                      # NL-42: the sizer's constant overrides (peb_autosize)
+        code = compile(_override_source(src, variant["overrides"]), "cfg.py", "exec")
     ns = {"__name__": "steltic_cfg", "__file__": os.path.join(job_dir, "cfg.py")}
     old = os.getcwd()
     jd = os.path.abspath(job_dir)
@@ -251,7 +257,11 @@ def load_cfg(job_dir, steltic_engine_dir=None):
         sys.path.insert(0, jd)                        # -- the HR app runs cfg.py with the job folder importable
     try:
         os.chdir(job_dir)
-        exec(compile(src, "cfg.py", "exec"), ns)
+        if variant.get("rods"):                       # the sizer's registered rod sections (peb_levers)
+            import peb_levers as _PL
+            for rl in variant["rods"]:
+                _PL.register_rod(rl)
+        exec(code, ns)
     finally:
         os.chdir(old)
         if added and jd in sys.path:
@@ -259,7 +269,135 @@ def load_cfg(job_dir, steltic_engine_dir=None):
     cfg = ns.get("cfg")
     if not isinstance(cfg, dict):
         raise ValueError("cfg.py does not define a top-level `cfg = dict(...)`")
+    apply_design_state(cfg, job_dir, variant)
     return cfg
+
+
+# ------------------------------------------------------------------------------------------- NL-42 design state
+# A PEB job the sizer designed (steltic_india peb_autosize) keeps its PRE-SIZING cfg.py: the sized design was run as
+# cfg.py with the variant.json constant overrides (COL_T, RIDGE, R_X ...) and cfg_patch (is800_edition, system ...)
+# and the result is recorded in design/cfg_snapshot.json and model_opensees.py. Executing cfg.py alone rebuilt the
+# gold's sections (Ex1: ridge struts CHS114.3X3.6 where the design has CHS139.7X4.5 -- the HR gravity record carried
+# the lighter self-weight and the DDM gravity-transfer gate failed). load_cfg rebuilds the design state instead.
+DESIGN_STATE_SKIP = ("present", "load_plan")          # runtime records the engine rebuilds on every run
+
+
+def _read_variant(job_dir) -> dict:
+    p = os.path.join(job_dir, "variant.json")
+    if not os.path.exists(p):
+        return {}
+    try:
+        v = json.load(open(p, encoding="utf-8-sig"))
+    except Exception as ex:                           # noqa: BLE001
+        raise ValueError("variant.json (PEB sizer record) is unreadable: %s" % ex)
+    return v if isinstance(v, dict) else {}
+
+
+def _override_source(src, overrides):
+    """cfg.py with the values of its top-level assignments NAME = ... (and NAME in A, B = x, y) replaced by the
+    override literals -- the sizer's own rule (peb_autosize.override_source). Every override must be found."""
+    tree = ast.parse(src, filename="cfg.py")
+    done = set()
+    lit = lambda v: ast.parse(repr(v), mode="eval").body
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+            continue
+        tg = node.targets[0]
+        if isinstance(tg, ast.Name) and tg.id in overrides:
+            node.value = lit(overrides[tg.id]); done.add(tg.id)
+        elif isinstance(tg, ast.Tuple) and isinstance(node.value, ast.Tuple) and len(tg.elts) == len(node.value.elts):
+            for k, el in enumerate(tg.elts):
+                if isinstance(el, ast.Name) and el.id in overrides:
+                    node.value.elts[k] = lit(overrides[el.id]); done.add(el.id)
+    miss = sorted(set(overrides) - done)
+    if miss:
+        raise ValueError("variant.json overrides %s have no top-level assignment in cfg.py" % miss)
+    ast.fix_missing_locations(tree)
+    return tree
+
+
+def _set_path(d, path, val):
+    ks = str(path).split("/")
+    for k in ks[:-1]:
+        d = d.setdefault(k, {})
+    d[ks[-1]] = val
+
+
+def _plain(v):
+    """The JSON form of a cfg value (as design_pipeline.cfg_snapshot writes it)."""
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items() if not callable(x)}
+    if isinstance(v, (list, tuple, set, frozenset)):
+        return [_plain(x) for x in v]
+    if isinstance(v, (int, float, str, bool)) or v is None:
+        return v
+    try:
+        import numpy as _np
+        if isinstance(v, _np.ndarray):
+            return v.tolist()
+        if isinstance(v, _np.generic):
+            return v.item()
+    except Exception:                                 # noqa: BLE001
+        pass
+    return None
+
+
+def _like(tmpl, val):
+    """The snapshot value `val` in the Python shape of the cfg.py value `tmpl` (int dict keys, tuples, sets)."""
+    if isinstance(tmpl, dict) and isinstance(val, dict):
+        by_str = {str(k): k for k in tmpl}
+        ints = bool(tmpl) and all(isinstance(k, int) for k in tmpl)
+        out = {}
+        for k, x in val.items():
+            tk = by_str.get(k)
+            if tk is None and ints:
+                try:
+                    tk = int(k)
+                except ValueError:
+                    tk = k
+            out[k if tk is None else tk] = _like(tmpl.get(tk), x) if tk in tmpl else x
+        return out
+    if isinstance(tmpl, (tuple, set, frozenset)) and isinstance(val, list):
+        seq = list(tmpl)
+        items = [_like(seq[i] if i < len(seq) else (seq[0] if seq else None), x) for i, x in enumerate(val)]
+        if isinstance(tmpl, tuple):
+            return tuple(items)
+        return type(tmpl)(tuple(x) if isinstance(x, list) else x for x in items)
+    if isinstance(tmpl, list) and isinstance(val, list):
+        return [_like(tmpl[i] if i < len(tmpl) else (tmpl[0] if tmpl else None), x) for i, x in enumerate(val)]
+    return val
+
+
+def apply_design_state(cfg, job_dir, variant=None) -> dict:
+    """Bring an exec'd cfg.py to the design's final state: the sizer's cfg_patch (variant.json), then every value of
+    design/cfg_snapshot.json that cfg.py also defines but with another value (callables and the runtime records
+    DESIGN_STATE_SKIP kept). Records what it did in cfg['_nl_design_state']."""
+    variant = _read_variant(job_dir) if variant is None else variant
+    rec = {"variant": bool(variant), "overrides": sorted((variant.get("overrides") or {})),
+           "cfg_patch": sorted((variant.get("cfg_patch") or {})), "snapshot": []}
+    for k, val in (variant.get("cfg_patch") or {}).items():
+        _set_path(cfg, k, val)
+    sp = os.path.join(job_dir, "design", "cfg_snapshot.json")
+    snap = {}
+    if os.path.exists(sp):
+        try:
+            snap = json.load(open(sp, encoding="utf-8-sig"))
+        except Exception:                             # noqa: BLE001
+            snap = {}
+    for k, sv in (snap or {}).items():
+        if k not in cfg or k in DESIGN_STATE_SKIP or str(k).startswith("_") or callable(cfg[k]):
+            continue
+        if _plain(cfg[k]) != sv:
+            cfg[k] = _like(cfg[k], sv)
+            rec["snapshot"].append(k)
+    if variant or rec["snapshot"]:
+        rec["basis"] = ("cfg.py%s%s%s" % (" + variant.json overrides (%d constants)" % len(rec["overrides"])
+                                          if rec["overrides"] else "",
+                                          " + cfg_patch" if rec["cfg_patch"] else "",
+                                          " + design/cfg_snapshot.json (%s)" % ", ".join(rec["snapshot"])
+                                          if rec["snapshot"] else ""))
+    cfg["_nl_design_state"] = rec
+    return rec
 
 
 def summary(nm):

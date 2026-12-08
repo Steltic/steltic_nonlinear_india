@@ -210,3 +210,69 @@ def test_ex6_gmnia_periods_match_the_hr_model_with_weak_axis_base_pins():
         ops.constraints("Transformation"); ops.numberer("RCM"); ops.system("UmfPack")
         w2 = ops.eigen("-genBandArpack", 1)
     assert 2 * math.pi / math.sqrt(w2[0]) == pytest.approx(0.9629, rel=0.01)
+
+
+# ------------------------------------------------------------------------------------------- NL-42 design state
+def test_sizer_overrides_replace_cfg_constants_and_a_missing_name_fails():
+    import ast as _ast
+    from steltic_ddm import ingest
+    src = "RIDGE = 'CHS114.3X3.6'\nA, B = 1, 2\ncfg = dict(r=RIDGE, a=A, b=B)\n"
+    ns = {}
+    exec(compile(ingest._override_source(src, {"RIDGE": "CHS139.7X4.5", "B": 5}), "cfg.py", "exec"), ns)
+    assert ns["cfg"] == {"r": "CHS139.7X4.5", "a": 1, "b": 5}
+    with pytest.raises(ValueError, match="NOPE"):
+        ingest._override_source(src, {"NOPE": 1})
+    assert isinstance(ingest._override_source(src, {}), _ast.Module)
+
+
+def test_snapshot_values_keep_the_cfg_python_shapes():
+    from steltic_ddm import ingest
+    assert ingest._like({1: 3.0, 2: 4.0}, {"1": 5.0, "3": 6.0}) == {1: 5.0, 3: 6.0}
+    assert ingest._like({0: {(1, 2)}}, {"0": [[3, 4]]}) == {0: {(3, 4)}}
+    assert ingest._like((1, 2), [3, 4]) == (3, 4)
+    assert ingest._like({"a": [1]}, {"a": [2, 3], "b": "x"}) == {"a": [2, 3], "b": "x"}
+
+
+def test_design_state_applies_cfg_patch_then_the_snapshot(tmp_path):
+    from steltic_ddm import ingest
+    (tmp_path / "design").mkdir()
+    (tmp_path / "design" / "cfg_snapshot.json").write_text(json.dumps(
+        {"system": "NDF", "seis": {"R": 1.5}, "present": {"0": [[0, 0]]}, "_sw_by_level": {"1": 9.0},
+         "custom_build": "x", "snap_only": 1, "same": [1, 2]}))
+    build = lambda cfg, transf="PDelta": None
+    cfg = dict(system="OMRF", seis={"R": 3.0}, present={0: {(0, 0), (1, 0)}}, _sw_by_level={1: 8.0},
+               custom_build=build, same=(1, 2))
+    rec = ingest.apply_design_state(cfg, str(tmp_path), {"overrides": {"RIDGE": "X"},
+                                                          "cfg_patch": {"is800_edition": "2026", "load_plan/s/system": "NDF"}})
+    assert cfg["is800_edition"] == "2026" and cfg["load_plan"] == {"s": {"system": "NDF"}}
+    assert cfg["system"] == "NDF" and cfg["seis"] == {"R": 1.5}
+    assert cfg["present"] == {0: {(0, 0), (1, 0)}} and cfg["_sw_by_level"] == {1: 8.0}   # runtime records kept
+    assert cfg["custom_build"] is build and "snap_only" not in cfg and cfg["same"] == (1, 2)
+    assert rec["snapshot"] == ["system", "seis"] and "variant.json overrides (1 constants)" in rec["basis"]
+    assert cfg["_nl_design_state"] is rec
+
+
+def test_a_job_without_a_sizer_record_is_unchanged(tmp_path):
+    from steltic_ddm import ingest
+    cfg = dict(system="OMRF")
+    rec = ingest.apply_design_state(cfg, str(tmp_path))
+    assert cfg["system"] == "OMRF" and rec["variant"] is False and "basis" not in rec
+
+
+EX1 = os.environ.get("STELTIC_SWEEP_EX1", "C:/Users/mikea/india/india_ws/runs_2026/nl_s1/"
+                                          "IN_Ex1_PEB_factory_shed_tapered_Bengaluru")
+
+
+def test_ex1_cfg_is_the_sized_design_not_the_gold():
+    """IN_Ex1 2026: cfg.py is the pre-sizing gold (ridge CHS114.3X3.6, OMRF+OCBF R 4/3); the design ran it with the
+    sizer's variant.json overrides (ridge CHS139.7X4.5, NDF R 1.5). The HR gravity record carried the gold ridge
+    self-weight and the DDM gravity gate failed on the ridge struts (M ratio 0.655)."""
+    import contextlib, io
+    if not (ENGINE and os.path.isdir(EX1)):
+        pytest.skip("IN_Ex1 sweep copy or STELTIC_ENGINE_DIR not available")
+    from steltic_ddm import ingest
+    with contextlib.redirect_stdout(io.StringIO()):
+        cfg = ingest.load_cfg(EX1, ENGINE)
+    assert cfg["roof_planes"][0]["ridge_sec"] == "CHS139.7X4.5"
+    assert cfg["system"] == "NDF" and cfg["seis"]["R"] == 1.5 and cfg["is800_edition"] == "2026"
+    assert "TI375-1025X260X14X6" in cfg["custom_sections"]

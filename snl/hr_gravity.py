@@ -113,7 +113,10 @@ def _sha(path):
 
 
 def _inputs_sha(job):
-    return {rel: _sha(os.path.join(job, rel)) for rel in ("cfg.py", "model_opensees.py", os.path.join("design", "cfg_snapshot.json"))}
+    d = {rel: _sha(os.path.join(job, rel)) for rel in ("cfg.py", "model_opensees.py", os.path.join("design", "cfg_snapshot.json"))}
+    if os.path.exists(os.path.join(job, "variant.json")):   # NL-42: the PEB sizer's overrides make the design's cfg
+        d["variant.json"] = _sha(os.path.join(job, "variant.json"))
+    return d
 
 
 def load(job) -> dict | None:
@@ -256,6 +259,7 @@ def record(job) -> dict:
                 roof_nonpermanent_kNm2=dn, dp_note=(DP_NOTE if dn > 0.0 else None),
                 source="steltic_india static_model.build_static(nseg=10) + apply_gravity_state (the HR design's gravity)",
                 engine=os.environ.get("STELTIC_ENGINE_DIR"), inputs_sha256=_inputs_sha(job), states=out,
+                design_state=cfg.get("_nl_design_state"),
                 note=("EV = IS 1893 7.3 seismic weight as a load (dead + Table 10 imposed share, roof imposed excluded); "
                       "combinations are sum(f_i x state_i) -- apply_gravity_state is linear in its factors"))
 

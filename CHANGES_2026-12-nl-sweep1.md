@@ -60,3 +60,17 @@ re-run, no re-design (a building that correctly fails an analysis is reported as
   * Pushover and NLRHA: the fibre model read only the MAJOR-axis release, so every Ex6 base was fixed both ways
     (`released_ends=0`; T1x 0.84-0.86 s against the HR 0.96 s). `fibre_model` now pins the minor-axis rotation too
     (a column's other horizontal axis, a beam's vertical axis). Ex6 pushover: 20 released ends, T1 1.007 / 0.612 s.
+
+## NL-42 -- Ex1: the NL tools rebuild the sized design, not the PEB gold (PR #29)
+
+* The PEB jobs the sizer designed (Ex1-Ex5) keep the PRE-SIZING `cfg.py`; the design ran it with the sizer's
+  `variant.json` constant overrides (sections, R) and `cfg_patch` (edition, NDF system), and recorded the result in
+  `design/cfg_snapshot.json` and `model_opensees.py`. `ingest.load_cfg` executed `cfg.py` alone, so the HR gravity
+  record (`nl_hr_gravity.json`) and the DDM's restraint reading used the gold: Ex1's ridge struts carried the
+  CHS114.3X3.6 self-weight (0.096 N/mm) where the design has CHS139.7X4.5 (0.147 N/mm), and the DDM gravity-transfer
+  gate failed on them (M ratio 0.655).
+* `load_cfg` now applies the overrides to `cfg.py` (the sizer's own AST rule; a missing name fails), registers any
+  sizer rods, applies `cfg_patch`, then takes every `cfg_snapshot.json` value `cfg.py` also defines with another value
+  (callables and the runtime records `present` / `load_plan` / `_*` kept, Python shapes restored). What it did is in
+  `cfg['_nl_design_state']` and in the HR gravity record's `design_state`. `variant.json` is part of the record's
+  input hash. Jobs without a sizer record are unchanged (Ex6-Ex10: no snapshot value differs except `present`).
