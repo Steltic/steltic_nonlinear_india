@@ -276,7 +276,7 @@ IS_NL_STATEMENT = ("IS 1893 (Part 1):2016 provides no acceptance criteria for no
 def response_at(run, disp, level_name, meta=None, ref_rot=None, basis=None, V_design_kip=None):
     """India NSP response quantities AT delta_t (linear interpolation between the bracketing steps; the push step is
     <= delta_t/10 near the target). No IO/LS/CP verdict (D7): storey drifts, base shear vs VB, member fibre-strain
-    ratios and chord rotations vs the IS 800 §12 REFERENCE rotation, brace ductility, and the yield census."""
+    ratios and chord rotations vs the IS 800 (2007 §12 / 2026 §18) REFERENCE rotation, brace ductility, and the yield census."""
     from .member_response import group_summary
     i0, i1, w = interp_state(run, disp)
     u = float(run["rec"]["u"][i0] + w * (run["rec"]["u"][i1] - run["rec"]["u"][i0]))

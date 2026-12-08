@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime, hashlib, html, json, os
 
 from .postprocess import IS_NL_STATEMENT
+from snl import is800 as _ED
 
 KIP_TO_KN = 4.4482216152605
 IN_TO_MM = 25.4
@@ -292,6 +293,7 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
     ref = results[next(iter(results))].get("ref_rot") if results else None
     pkgj = dict(
         building=pkg.name, jurisdiction="india", generated=datetime.datetime.now().isoformat(timespec="seconds"),
+        is800_edition=_ED.edition(),
         statement=IS_NL_STATEMENT, acceptance_basis=None, verdict=None,
         display_units="kN, mm, kN·m, MPa (analysis kip-in Stage B)",
         basis=dict(zone=ind.get("zone"), Z=ind.get("Z"), soil=ind.get("soil"), I=ind.get("I"), R_design=ind.get("R"),
@@ -311,7 +313,7 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
         links=(stats or {}).get("links") or 0,
         elastic_members=_elastic_block(results, stats),
         params_verified=prm.get("verified"), params_state=_state(prm, out), spec_values_collected=bool(prm.get("spec_values_collected")),
-        brace_backbone_note=("post-buckling brace backbone shape: modelling assumption (literature-based; IS 800 / "
+        brace_backbone_note=("post-buckling brace backbone shape: modelling assumption (literature-based; %s / " % _ED.label() + 
                              "IS 18168 give no brace hysteresis) -- information, design engineer's input"),
         directions={},
     )
@@ -330,7 +332,7 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
 
     h = ["<!doctype html><meta charset='utf-8'><title>Pushover (IS, informative)</title><style>%s</style>" % CSS,
          "<h1>Nonlinear static (pushover) analysis — information</h1>",
-         "<p>%s · IS 1893 (Part 1):2016 + Amd 1–2 · IS 800:2007 · IS 2062 · generated %s</p>" % (html.escape(pkg.name), pkgj["generated"]),
+         "<p>%s · IS 1893 (Part 1):2016 + Amd 1–2 · %s · IS 2062 · generated %s</p>" % (html.escape(pkg.name), _ED.label(), pkgj["generated"]),
          "<div class='stmt'>%s</div>" % IS_NL_STATEMENT,
          _provenance(prm, out),
          "<div class='note'>Target displacement δ<sub>t</sub>: coefficient method (C0·C1·C2·Sa·Te²/4π²·g, ASCE 41 form — "
@@ -366,7 +368,7 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
             d, _f(cap["Vmax_kN"], 0), ratios, _f(cap["u_end_in"] * IN_TO_MM, 0),
             _f(cap["mu_end"], 2), html.escape(str(stop_reason_mm(cap["stop_reason"])))))
         h.append("<table><tr><th>level</th><th>roof (mm)</th><th>V (kN)</th><th>V/VB</th><th>max storey drift</th>"
-                 "<th>member groups yielded</th><th>brace groups yielded (T)</th><th>braces buckled</th><th>max chord rot (rad)</th><th>IS 800 §12 ref (rad)</th></tr>")
+                 "<th>member groups yielded</th><th>brace groups yielded (T)</th><th>braces buckled</th><th>max chord rot (rad)</th><th>%s §%s ref (rad)</th></tr>" % (_ED.label(), _ED.clause("seismic_section").split()[-1]))
         for lv, a in r["resp"].items():
             mg = (a.get("members") or {}).get("member_groups") or []
             mx = max((g["chord_rot_max_rad"] for g in mg), default=None)
@@ -376,6 +378,8 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
                 c.get("members_yielded", "—"), c.get("member_groups", "—"), c.get("braces_yielded_tension", "—"),
                 c.get("braces_buckled", "—"), _f(mx, 5), _f((ref or {}).get("value"), 2)))
         h.append("</table>")
+        if (ref or {}).get("value") is None and (ref or {}).get("note"):
+            h.append("<p class='note'>Reference rotation: %s</p>" % html.escape(ref["note"]))
     lvn = [lv for lv in next(iter(results.values()))["resp"]] if results else []
     for d, r in results.items():
         for lv in lvn:
@@ -412,7 +416,7 @@ def write(out, pkg, prm, runs, results, gtable, stats, seconds, modal_info=None)
                  % (html.escape(em.get("basis") or ""), em["n_elastic"], em.get("max_ratio") or 0.0,
                     html.escape(", ".join(str(t) for t in em.get("flagged_elastic") or []) or "none")))
     h.append("<p class='note'>Analysis %.0f s. Hinge / brace backbone shapes are modelling assumptions (literature-based; "
-             "IS 800, IS 1893 and IS 18168 tabulate none) -- %s.</p>" % (seconds, footer_words(prm.get("verified"), prm.get("spec_values_collected"))))
+             "%s, IS 1893 and IS 18168 tabulate none) -- %s.</p>" % (seconds, _ED.label(), footer_words(prm.get("verified"), prm.get("spec_values_collected"))))
     hp = os.path.join(out, "pushover_report.html")
     open(hp, "w", encoding="utf-8").write("\n".join(h))
     try:                                                     # 2026-10 check fixes: the same text as a refreshed report

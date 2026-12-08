@@ -1,7 +1,7 @@
 """
 imperfections.py -- which imperfection cases to run for a combination.
 
-India (WP4.9, set in steltic_ddm.cli): out-of-plumb psi = 1/200 -- equivalent to the IS 800:2007 4.3.6 notional
+India (WP4.9, set in steltic_ddm.cli): out-of-plumb psi = 1/200 -- equivalent to the IS 800 (2007 4.3.6 / 2026 11.3.6) notional
 horizontal force of 0.5 % of the factored gravity load (an equivalence, EOR to confirm); member bow 0.001L and
 0.002L for hollow sections (IS 800 Table 34). 1/500 is kept only as a labelled sensitivity value.
 USA scaffolding nominal magnitudes (Rasmussen protocol / literature erection tolerances):

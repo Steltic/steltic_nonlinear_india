@@ -23,7 +23,7 @@ HINGE_NOTE_OLD = ("The hinge backbones in hinge_params_used.json are modelling a
                   "IS 800:2007, IS 1893 (Part 1):2016 and IS 18168:2023 tabulate none, and they are not acceptance criteria. "
                   "IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; results are for information.")
 HINGE_NOTE = ("The hinge backbones used in these analyses are modelling assumptions (information / design engineer's "
-              "input): IS 800:2007, IS 1893 (Part 1):2016 and IS 18168:2023 tabulate none, and they are not acceptance "
+              "input): IS 800 (2007 and 2026), IS 1893 (Part 1):2016 and IS 18168:2023 tabulate none, and they are not acceptance "
               "criteria. IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; results are for "
               "information.")
 

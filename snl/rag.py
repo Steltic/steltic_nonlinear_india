@@ -44,6 +44,28 @@ _STEM_RE = {"IS1893": r"^IS[_\-]?1893", "IS800": r"^IS[_\-]?800(?!\d)", "IS18168
             "IS875_P2": r"^IS[_\-]?875[_\-]?(?:Part[_\-]?|P)2(?!\d)"}
 TITLES = {"IS1893": "IS 1893 (Part 1):2016", "IS800": "IS 800:2007", "IS18168": "IS 18168:2023", "IS2062": "IS 2062 (Part 1):2025",
           "IS808": "IS 808:2021", "IS1161": "IS 1161:2014", "IS875_P1": "IS 875 (Part 1)", "IS875_P2": "IS 875 (Part 2):1987"}
+# IS 800 by edition (snl/is800.py): the corpus's general IS 800 collection is the fourth revision (IS_800_2026); the
+# third revision is asked for by its own collection (as steltic_india india_collections and the corpus manifest do).
+IS800_BY_EDITION = {
+    "2007": ("engineering_standards_IS800_2007", "IS 800:2007 general construction in steel (member strength, Table 4 load "
+             "combinations, Section 12 seismic design: 12.7-12.11 joint-rotation capacities)", "IS_800_2007", "IS 800:2007"),
+    "2026": ("engineering_standards_IS800", "IS 800:2026 general construction in steel (member strength 13-16, Table 4 load "
+             "combinations, Section 18 seismic design: 18.7, 18.8, 18.11 joint-rotation capacities, 18.13 NDF; Annex B "
+             "advanced analysis)", "IS_800_2026", "IS 800:2026"),
+}
+
+IS800_COLLECTION_STEM = {v[0]: v[2] for v in IS800_BY_EDITION.values()}
+
+
+def apply_edition(edition: str) -> None:
+    """Point the document 'IS800' at the edition of the current job (called by snl.is800.set_edition)."""
+    coll, desc, stem, title = IS800_BY_EDITION[edition]
+    DOCUMENTS["IS800"] = (coll, desc)
+    STEMS["IS800"] = stem
+    TITLES["IS800"] = title
+    _STEM_RE["IS800"] = r"^IS[_\-]?800[_\-]?%s" % edition
+
+
 STATUS_TTL = 60.0
 _status_cache: tuple | None = None
 
@@ -269,6 +291,10 @@ def search(query: str, document: str = "IS1893", top_k: int = 5, clause: str = "
             return [], "", ""                       # an identical rung: nothing new to learn, no round trip
         sent.add(key)
         payload = {"query": q, "collection": collection, "top_k": top_k}
+        if collection in IS800_COLLECTION_STEM:
+            # the edition is pinned by its stem as well: a corpus server older than the 2026 collection map resolves
+            # the general IS 800 collection to the third revision
+            payload["stem"] = IS800_COLLECTION_STEM[collection]
         if cl:
             payload["clause"] = cl
         if ch:
@@ -413,3 +439,10 @@ def render(result: dict) -> str:
     if result.get("note"):
         out.append("note: " + result["note"])
     return "\n\n".join(out)
+
+
+try:                                             # the edition current at import (snl.is800 keeps it in step afterwards)
+    from snl import is800 as _is800
+    apply_edition(_is800.edition())
+except ImportError:                              # pragma: no cover - snl always importable in this repo
+    pass

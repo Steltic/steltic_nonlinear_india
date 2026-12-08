@@ -488,12 +488,17 @@ TABLE4_SETS = {
 # (CL leading); DL+LL+CL+WL/EL 1.2/1.2/1.05/0.6 and 1.2/1.2/0.53/1.2 -- the generator's own crane rows were refused by
 # the validator, which knew no CL column (WP6-fix)
 TABLE4_CRANE_SETS = [(1.5, 1.5, 1.05, 0.0), (1.5, 1.05, 1.5, 0.0), (1.2, 1.2, 1.05, 0.6), (1.2, 1.2, 0.53, 1.2)]
+# IS 800:2026 Table 4 row v (DL+IL+CL+EL 1.2 / 1.2 leading / 1.2), owner ruling R4: crane-leading case with the other
+# imposed loads omitted (the imposed-leading case is the ordinary 1.2DL+1.2LL+1.2EL strength set)
+TABLE4_CRANE_SETS_2026_EQ = [(1.2, 0.0, 1.2, 1.2)]
 
 
 def validate_table4(combos, cfg=None) -> list:
     """Each explicit combination's (fD, fL, |f_lat|) must be an IS 800 Table 4 (or 12.2.3 / IS 18168 5.5) set."""
     out = []
     allowed = [t for v in TABLE4_SETS.values() for t in v]
+    from is800_edition import design_edition
+    fourth = design_edition(cfg) == "2026"
     for i, c in enumerate(combos or []):
         if not isinstance(c, dict):
             continue
@@ -510,9 +515,15 @@ def validate_table4(combos, cfg=None) -> list:
         if f is not None and abs(abs(float(vert.get("coef", 0.0))) - 1.0) < 1e-9:
             fl = fl / 0.3                          # IS 1893 6.3.4.1(c): ELZ leading, 0.3 EL accompanying
         fC = float(c.get("fC") or 0.0)
+        if fourth and c.get("service") and (c.get("fE") or str(c.get("lateral_ref", "")).startswith("EQ")) and fL:
+            if abs(fD-1.0) < 1e-6 and abs(fL-.8) < 1e-6 and abs(fl-1.0) < 1e-6:
+                continue
+            out.append(("ERROR", "IS 800:2026 Table 4(v) requires the full earthquake effect with accompanying imposed load at service."))
+            continue
         if fC:
+            sets = TABLE4_CRANE_SETS + (TABLE4_CRANE_SETS_2026_EQ if fourth and c.get("fE") is not None else [])
             if not any(abs(fD - a) < 1e-6 and abs(fL - b) < 1e-6 and abs(fC - cc) < 1e-6 and abs(fl - e) < 1e-6
-                       for a, b, cc, e in TABLE4_CRANE_SETS):
+                       for a, b, cc, e in sets):
                 out.append(("ERROR", "combinations[%d] (%s): factors DL %g / LL %g / CL %g / lateral %g are not an IS 800 "
                                      "Table 4 crane set" % (i, c.get("label", "?"), fD, fL, fC, fl)))
             continue

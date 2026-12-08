@@ -152,6 +152,19 @@ def review_items(job):
             for d, e in sorted(RV.directions_under_review(job).items())]
 
 
+_NAMES = {"pushover": "the pushover", "nlrha": "the NLRHA (DBE and MCE)", "ddm": "the DDM"}
+
+
+def _scope(gate):
+    """'All four analyses are' -- or, when the user chose fewer (nl_analyses.json; owner 2026-12-08: each analysis is
+    optional), 'The analyses chosen for this building (the DDM) are'."""
+    sel = [a for a in ((gate or {}).get("checks") or {}).get("analyses") or [] if a in _NAMES]
+    if not sel or len(sel) == 3:
+        return "All four analyses are"
+    names = [_NAMES[a] for a in sel]
+    return "The analyses chosen for this building (%s) are" % " and ".join(names)
+
+
 def gate_reason(job, gate=None):
     """{'status', 'label', 'text', 'items'}: the gate in plain words. `gate` is complete_gate.json (read when None)."""
     gate = gate if gate is not None else (_j(os.path.join(job, "complete_gate.json")) or {})
@@ -162,10 +175,11 @@ def gate_reason(job, gate=None):
     po = pushover_items(job)
     rv = review_items(job)
     parts = []
+    allx = _scope(gate)
     if status == "complete":
-        parts.append("All four analyses are complete and every check of the completeness gate is met.")
+        parts.append("%s complete and every check of the completeness gate is met." % allx)
     elif status == "complete_with_solver_stops":
-        parts.append("All four analyses are complete; %s stated rather than blocking:" % (
+        parts.append("%s complete; %s stated rather than blocking:" % (allx,
             "one numerical stop is" if sum(1 for s in stops if not s["blocking"]) == 1 else "the numerical stops below are"))
     elif status == "complete_with_capacity_shortfall":
         b12 = (ddm or {}).get("b12_check") or {}
@@ -174,7 +188,7 @@ def gate_reason(job, gate=None):
             for g in c.get("groups") or []:
                 if worst is None or (g.get("dc_max") or 0) > worst[0]:
                     worst = (g.get("dc_max") or 0, g, c.get("combo"))
-        parts.append("All four analyses are complete, but the IS 800 Annex B-1.2 section check at λ = 1 is not satisfied%s." % (
+        parts.append("%s complete, but the IS 800 Annex B-1.2 section check at λ = 1 is not satisfied%s." % (allx,
             (": %s %s, ratio %.3f under %s" % (str(worst[1].get("role") or "").replace("_", " "), worst[1].get("section"),
                                                _ceil3(worst[0]), worst[2])) if worst and worst[0] > 1.0 else ""))
     elif status == "partial":

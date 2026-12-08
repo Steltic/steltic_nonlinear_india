@@ -3,12 +3,16 @@
 * gravity_gate(): linear-elastic GMNIA under each gravity combination at lambda = 1; per member, beams max|M_major|
   and columns max N compared with design/member_schedule.csv (rows whose governing combination is that case) within
   +/-5 %. A mismatch means the GMNIA loads the frame differently from the design -> results withheld.
-* b12_check(): IS 800:2007 Annex B-1.2 -- "it shall be sufficient to satisfy the section capacity requirements of
-  Section 8 ... Section 7 ... Section 9 ... Section 10" -- member section capacities (gamma_m0 = 1.10) with the GMNIA
-  member forces at lambda = 1 (instability / LTB / moment amplification excluded by B-1.2). This IS a code check.
-* b11_preconditions(): B-1.1 applies to "members of compact section with full lateral restraint": section class
-  from IS 800 Table 2 (rolled I: plastic b/tf <= 9.4 eps, d/tw <= 84 eps; compact 10.5 eps / 105 eps; CHS D/t <= 42
-  eps^2 plastic, 52 eps^2 compact). Lateral restraint is an EOR statement (not checked here).
+* b12_check(): IS 800 Annex B-1.2 -- "it shall be sufficient to satisfy the section capacity requirements of
+  Section 8 ... Section 7 ... Section 9 ... Section 10" (2007; 15, 14, 16 and 17 in IS 800:2026) -- member section
+  capacities (gamma_m0 = 1.10) with the GMNIA member forces at lambda = 1 (instability / LTB / moment amplification
+  excluded by B-1.2). This IS a code check.
+* b11_preconditions(): B-1.1 describes "members of compact section with full lateral restraint": section class from
+  IS 800 Table 2 (2007 rolled I: plastic b/tf <= 9.4 eps, d/tw <= 84 eps; compact 10.5 eps / 105 eps; CHS D/t <= 42
+  eps^2 plastic, 52 eps^2 compact; IS 800:2026 rows as steltic_india). Lateral restraint is a design engineer's
+  statement (not checked here). Information only: owner ruling 2026-12-08 -- the B-1.1 scope never limits or blocks
+  the (optional) DDM.
+The edition is the HR package's (snl/is800.py).
 DDM runs in N-mm; results are reported in kN, kN·m, MPa.
 """
 from __future__ import annotations
@@ -18,9 +22,10 @@ import os
 
 import openseespy.opensees as ops
 
-B12_QUOTE = ("IS 800:2007 B-1.2: 'For the strength limit state, it shall be sufficient to satisfy the section capacity "
-             "requirements of Section 8 ... Section 7 ... Section 9 ... Section 10.'")
-B11_QUOTE = "IS 800:2007 B-1.1: 'For a frame, comprising members of compact section with full lateral restraint ...'"
+from snl import is800 as ED
+
+B12_QUOTE = ED.B12_QUOTE["2007"]           # kept for callers of the old constant; b12 rows use ED.b12_quote()
+B11_QUOTE = ED.B11_QUOTE["2007"]
 
 
 def _schedule(job_dir):
@@ -317,16 +322,19 @@ def gravity_gate(nm, cfg, cases, tol=0.05, nsub=(2, 4, 4), rigid_end_offset=Fals
 
 
 def section_class(section: str, fy: float) -> dict:
-    """IS 800 Table 2 class (plastic / compact / semi-compact) for B-1.1 (rolled I and CHS)."""
+    """IS 800 Table 2 class (plastic / compact / semi-compact) for B-1.1 (rolled I and CHS), in the job's edition."""
     from pushover import india_materials as IM
     sp = IM.section_props_mm(section)
     eps = math.sqrt(250.0 / fy)
     if sp.get("welded_i"):                                    # NL-33: welded plate I -- the welded rows of Table 2
         r = IM.welded_i_class(section, fy)
+        fl, wl = r["limits"]["flange"], r["limits"]["web"]
         return dict(section=r["section"], cls=r["cls"], b_tf=r["b_tf"], d_tw=r["d_tw"],
-                    limits=dict(flange_plastic=8.4 * eps, flange_compact=9.4 * eps, flange_semi_compact=13.6 * eps,
-                                web_plastic=84 * eps, web_compact=105 * eps, web_semi_compact=126 * eps),
+                    limits=dict(flange_plastic=fl[0], flange_compact=fl[1], flange_semi_compact=fl[2],
+                                web_plastic=wl[0], web_compact=wl[1], web_semi_compact=wl[2]),
                     basis="welded I rows")
+    if ED.fourth():
+        return _section_class_2026(sp, eps)
     if sp.get("tube") and str(sp.get("type")).upper() == "CHS":
         r = (sp.get("D") or 0) / (sp.get("t") or 1)
         cls = "plastic" if r <= 42 * eps * eps else ("compact" if r <= 52 * eps * eps else "semi-compact")
@@ -341,6 +349,39 @@ def section_class(section: str, fy: float) -> dict:
         cls = "semi-compact"
     return dict(section=sp["label"], cls=cls, b_tf=round(bt, 2), d_tw=round(dtw, 1),
                 limits=dict(flange_plastic=9.4 * eps, flange_compact=10.5 * eps, web_plastic=84 * eps, web_compact=105 * eps))
+
+
+def _section_class_2026(sp, eps) -> dict:
+    """IS 800:2026 Table 2 (as steltic_india india_is800_2026.section_class) for B-1.1 information: CHS D/t 48 / 68 /
+    87 eps^2 in bending; rolled I and channel flange outstand 8.7 / 9.7 / 13.6 eps, web at mid-depth neutral axis 70 /
+    80 / 117 eps; angle legs 8.7 / 9.7 / 14.5 eps."""
+    order = ("plastic", "compact", "semi-compact", "slender")
+
+    def c(r, lim):
+        for name, L in zip(order, lim):
+            if r <= L:
+                return name
+        return "slender"
+    if sp.get("tube") and str(sp.get("type")).upper() == "CHS":
+        r = (sp.get("D") or 0) / (sp.get("t") or 1)
+        lim = tuple(x * eps * eps for x in (48.0, 68.0, 87.0))
+        return dict(section=sp["label"], cls=c(r, lim), D_t=round(r, 1), limits=dict(plastic=lim[0], compact=lim[1],
+                    semi_compact=lim[2]), basis="IS 800:2026 Table 2 circular wall")
+    typ = str(sp.get("type") or "").upper()
+    if typ in ("ISA", "DOUBLE_ANGLE"):
+        b = max(sp.get("bf") or 0.0, sp.get("d") or 0.0)
+        t = sp.get("t_mm") or sp.get("tw") or 1.0
+        lim = tuple(x * eps for x in (8.7, 9.7, 14.5))
+        return dict(section=sp["label"], cls=c(b / t, lim), b_t=round(b / t, 2), limits=dict(plastic=lim[0],
+                    compact=lim[1], semi_compact=lim[2]), basis="IS 800:2026 Table 2 angle legs")
+    bt = (sp.get("bf") or 0) / 2.0 / (sp.get("tf") or 1)
+    dtw = ((sp.get("d") or 0) - 2 * (sp.get("tf") or 0)) / (sp.get("tw") or 1)
+    fl, wl = tuple(x * eps for x in (8.7, 9.7, 13.6)), tuple(x * eps for x in (70.0, 80.0, 117.0))
+    cf, cw = c(bt, fl), c(dtw, wl)
+    cls = order[max(order.index(cf), order.index(cw))]
+    return dict(section=sp["label"], cls=cls, b_tf=round(bt, 2), d_tw=round(dtw, 1),
+                limits=dict(flange_plastic=fl[0], flange_compact=fl[1], web_plastic=wl[0], web_compact=wl[1]),
+                basis="IS 800:2026 Table 2 I-section (flange outstand, web neutral axis at mid-depth)")
 
 
 def _b11_statement(job_dir):
@@ -371,9 +412,10 @@ def b11_preconditions(nm, fy_fn) -> dict:
     st = _b11_statement(getattr(nm, "job_dir", None))
     return dict(ok=ok, sections=list(rows.values()),
                 lateral_restraint=(("confirmed by the design engineer: %s" % st["statement"]) if st else
-                                   "design engineer's statement required (not checked)"),
-                lateral_restraint_confirmed=bool(st), met=bool(ok and st),
-                quote=B11_QUOTE, clause="IS 800:2007 B-1.1; Table 2")
+                                   "design engineer's statement (not checked)"),
+                lateral_restraint_confirmed=bool(st), met=bool(ok and st), enforced=False, ruling=ED.B11_RULING,
+                earthquake=ED.b11_eq(), quote=ED.b11_quote(), clause="%s B-1.1; Table 2" % ED.label(),
+                is800_edition=ED.edition())
 
 
 def b12_check(forces_at_1: dict | None, fy_fn, lam_reached: float | None, label: str, status: str | None = None) -> dict:
@@ -386,9 +428,9 @@ def b12_check(forces_at_1: dict | None, fy_fn, lam_reached: float | None, label:
         if status == "SOLVER_FAILURE":
             return dict(combo=label, ok=None, evaluated=False, reached_lambda_1=False, lambda_reached=lam_reached,
                         note=("not evaluated: the sweep stopped numerically (SOLVER_FAILURE) at lambda %.3f before lambda = 1 "
-                              "-- not a capacity result" % float(lam_reached or 0.0)), groups=[], quote=B12_QUOTE)
+                              "-- not a capacity result" % float(lam_reached or 0.0)), groups=[], quote=ED.b12_quote())
         return dict(combo=label, ok=False, reached_lambda_1=False, lambda_reached=lam_reached,
-                    note="lambda = 1 not reached by the GMNIA sweep -> B-1.2 not satisfied", groups=[], quote=B12_QUOTE)
+                    note="lambda = 1 not reached by the GMNIA sweep -> B-1.2 not satisfied", groups=[], quote=ED.b12_quote())
     groups = {}
     for tag, f in forces_at_1.items():
         if str(tag).startswith("_"):
@@ -406,6 +448,6 @@ def b12_check(forces_at_1: dict | None, fy_fn, lam_reached: float | None, label:
         g["dc_shear_max"] = round(max(g["dc_shear_max"], r["dc_shear"]), 3)
     gl = sorted(groups.values(), key=lambda g: -g["dc_max"])
     ok = all(g["dc_max"] <= 1.0 and g["dc_shear_max"] <= 1.0 for g in gl)
-    return dict(combo=label, ok=ok, reached_lambda_1=True, groups=gl, quote=B12_QUOTE, lambda_basis=forces_at_1.get("_lambda"),
+    return dict(combo=label, ok=ok, reached_lambda_1=True, groups=gl, quote=ED.b12_quote(), lambda_basis=forces_at_1.get("_lambda"),
                 imposed_reduction=forces_at_1.get("_imposed_reduction"),
-                clause="IS 800:2007 Annex B-1.2 -> 6.2, 7 (section), 8.2.1.2, 8.4, 9.3.1.1; gamma_m0 = 1.10")
+                clause=ED.b12_basis(), is800_edition=ED.edition())

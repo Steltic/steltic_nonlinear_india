@@ -10,6 +10,7 @@ import argparse, json, multiprocessing as mp, os, sys, time
 
 from . import ingest, loads, phi_s, report_ddm, solver, transfer_gate, imperfections
 from .model_gmnia import GMNIAModel
+from snl import is800 as _ED
 
 
 TASK_DONE = "task"           # review H1: the journal entry holding a finished sweep's whole _worker result
@@ -310,6 +311,16 @@ def sweep_with_retries(do_sweep, dlam, factors=(2, 4), what="", time_limit=None)
 _FY_CACHE = {}
 
 
+def _bow_basis() -> str:
+    """Member bow of the India GMNIA: IS 800:2007 Table 34 straightness; IS 800:2026 has no straightness table (24.1
+    refers fabrication tolerances to IS 7215), so the same L/1000 (L/500 hollow) is kept as a modelling choice."""
+    if _ED.fourth():
+        return ("member bow 0.001L (0.002L hollow sections), the IS 800:2007 Table 34 straightness: IS 800:2026 has no "
+                "straightness table (24.1 refers fabrication tolerances to IS 7215) -- modelling choice, design engineer "
+                "to confirm")
+    return "IS 800:2007 Table 34 straightness 0.001L (0.002L hollow sections)"
+
+
 def _india_fy_fn(job):
     """fy (MPa) per (section, role) -- the HR package's own material record (IS 2062 Table 3 by thickness, IS 1161 for
     tubes), nl_plan.material EOR overrides on top, expected factor default 1.0 -- the SAME steel as the pushover and
@@ -419,10 +430,11 @@ def run(args):
                 rigid_end_offset=rigid_off, india=india, strain_cap=args.strain_cap,
                 n_combos_default=n_default, n_combos_run=len(kept),
                 bow_hollow=(args.bow_hollow if args.bow_hollow is not None else (1 / 500.0 if india else None)),
-                psi_basis=("IS 800:2007 4.3.6: notional horizontal force 0.5 % of factored gravity load -> equivalent "
-                           "out-of-plumb psi = 1/200 (equivalence, design engineer to confirm)" if india and args.psi is None else
-                           ("design engineer's input psi = 1/%d" % round(1 / psi))),
-                bow_basis=("IS 800:2007 Table 34 straightness 0.001L (0.002L hollow sections)" if india else "L/1000"))
+                psi_basis=("%s: notional horizontal force 0.5 %% of factored gravity load -> equivalent "
+                           "out-of-plumb psi = 1/200 (equivalence, design engineer to confirm)" % _ED.cite("notional")
+                           if india and args.psi is None else ("design engineer's input psi = 1/%d" % round(1 / psi))),
+                bow_basis=(_bow_basis() if india else "L/1000"),
+                is800_edition=(_ED.edition() if india else None))
     from . import peb_restraints as _PR                # NL-33: the PEB out-of-plane restraint system (None otherwise)
     _pp = _PR.plan(nm, cfg)
     if _pp:

@@ -64,7 +64,7 @@ class FakeLLM(BaseHTTPRequestHandler):
 
 
 IS1893, IS800, IS18168 = "IS_1893_Part_1_2016", "IS_800_2007", "IS_18168_2023"
-COLL = {"engineering_standards_IS1893": IS1893, "engineering_standards_IS800": IS800, "engineering_standards_IS18168": IS18168,
+COLL = {"engineering_standards_IS1893": IS1893, "engineering_standards_IS800_2007": IS800, "engineering_standards_IS18168": IS18168,
         "engineering_standards_IS2062": "IS_2062_Part_1_2025"}
 
 
@@ -217,7 +217,7 @@ def test_mock_model_writes_the_review_offline_and_still_searches():
         assert "[IS 1893 (Part 1):2016 cl. 7.11.1.1, p. 22]" in md          # found in the corpus
         assert "cl. 7.7.4] (UNVERIFIED)" in md                             # the fake corpus has no passage for it
         assert "[IS 800:2007 cl. 12.8.1, p. 95]" in md and "reference only" in md
-        assert {q["collection"] for q in FakeRAG.queries} == {"engineering_standards_IS1893", "engineering_standards_IS800", ""}
+        assert {q["collection"] for q in FakeRAG.queries} == {"engineering_standards_IS1893", "engineering_standards_IS800_2007", ""}
         assert os.path.exists(os.path.join(job, "review.html"))
         events = [json.loads(l) for l in buf.getvalue().splitlines() if l.startswith("{")]
         assert [e["type"] for e in events if e["type"] == "tool"] == ["tool"] * 3
@@ -301,7 +301,7 @@ def test_a_miss_climbs_the_ladder_before_it_is_a_miss():
         res = rag.search("joint rotation", "IS800", clause="9.9.9")
         assert res["results"] and res["counted"] and res["via"] == "fts-navigate"
         assert [(q.get("query"), q.get("type", "")) for q in FakeRAG.queries] == [("9.9.9", "id"), ("joint rotation", "")]
-        assert all(q["collection"] == "engineering_standards_IS800" for q in FakeRAG.queries)
+        assert all(q["collection"] == "engineering_standards_IS800_2007" for q in FakeRAG.queries)
         assert rag.render(res).startswith("(answered by: fts-navigate")
         # asked of the wrong document: rung 5 answers from the one that holds it, and says so
         FakeRAG.queries.clear()

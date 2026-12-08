@@ -5,7 +5,7 @@ Replaces the ASCE 7-22 §16.4 evaluation for India jobs. It reports, per level (
   * peak base shear per record vs the IS 1893 design VB and vs the elastic base shear Sa(T1)·W at the level;
   * displacement ductility demand = peak roof displacement / yield roof displacement of the pushover bilinear fit
     (when a pushover package is available);
-  * member fibre-strain ratios (eps/eps_y) and chord rotations per (kind, section, storey) with the IS 800 §12
+  * member fibre-strain ratios (eps/eps_y) and chord rotations per (kind, section, storey) with the IS 800 (2007 §12 / 2026 §18)
     joint-rotation capacity shown as a REFERENCE value (and IS 18168 where it gives one);
   * brace ductility (tension / shortening over the yield deformation) and buckling counts;
   * force in capacity-protected (force-controlled) columns vs IS 800 7.1.2 Pd -- information;

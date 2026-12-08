@@ -5,24 +5,24 @@
     "Steel strength: the analyses take fy per member from the HR package (IS 2062 (Part 1):2025 Table 3 by thickness band; IS 1161",
     "Table 2 for tubes) -- `material` below is only the fallback for a member the package does not describe. `snl collect` reads",
     "the IS values out of the corpus and writes the job's hinge_params_collected.json from this template.",
-    "Hinge backbones (beam_flexure, column_flexure, brace_axial) are modelling assumptions: IS 800:2007, IS 1893 (Part 1):2016 and",
+    "Hinge backbones (beam_flexure, column_flexure, brace_axial) are modelling assumptions: IS 800 (2007 and 2026), IS 1893 (Part 1):2016 and",
     "IS 18168:2023 tabulate none (nlrha.india_authority.hinge_analogue_status: found:false). The India NSP / NLRHA use FIBRE plasticity",
     "(forceBeamColumn); the backbone numbers below shape only the corotTruss brace envelope and the force-controlled column flag.",
     "There are no IO / LS / CP acceptance values in this file: IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear",
-    "analysis; results are for information. IS 800 Section 12 joint rotations (0.02 / 0.04 rad) are shown as REFERENCE only."
+    "analysis; results are for information. IS 800 joint rotations (2007 Section 12; 2026 Section 18: 0.02 / 0.04 rad) are shown as REFERENCE only."
   ],
   "jurisdiction": "india",
   "verified": false,
-  "source": "IS values: IS 2062 (Part 1):2025 Table 3 (fy fallback), IS 800:2007 Table 5 / 7.1.2.1 (brace strength curve), IS 1893 (Part 1):2016 7.2.4 (5 % reference). Backbone shapes: modelling assumptions (literature forms), not IS values.",
+  "source": "IS values: IS 2062 (Part 1):2025 Table 3 (fy fallback), IS 800 Table 5 / brace strength curve (2007 7.1.2.1; 2026 Table 8 values of 14.1.2.1), IS 1893 (Part 1):2016 7.2.4 (5 % reference). Backbone shapes: modelling assumptions (literature forms), not IS values.",
   "material": {
     "grade": "E250",
     "Fy_MPa": 250.0,
     "Fy_ksi": 36.2594,
     "Ry_expected": 1.0,
     "source": "IS 2062 (Part 1):2025 Table 3, E 250, ReH t <= 16 mm = 250 MPa (fallback only; per-member fy comes from the HR package)",
-    "Ry_basis": "expected-strength factor 1.0 = nominal. IS 800:2007 has no expected-strength factor; IS 18168:2023 Table 1 Ry is a capacity-design factor, reported as reference, not applied. EOR input: nl_plan.material.expected_strength_factor.",
+    "Ry_basis": "expected-strength factor 1.0 = nominal. IS 800 (2007 and 2026) has no expected-strength factor; IS 18168:2023 Table 1 Ry is a capacity-design factor, reported as reference, not applied. EOR input: nl_plan.material.expected_strength_factor.",
     "E_MPa": 200000.0,
-    "E_source": "IS 800:2007 2.2.4.1 (E = 2.0 x 10^5 N/mm2)"
+    "E_source": "IS 800:2007 2.2.4.1 / IS 800:2026 9.2.4.1 (E = 2.0 x 10^5 N/mm2)"
   },
   "beam_flexure": {
     "role": "modelling_assumption",
@@ -47,7 +47,7 @@
   },
   "brace_axial": {
     "role": "modelling_assumption",
-    "basis": "corotTruss brace. STRENGTHS are IS values: tension Pye = A fy, buckling Pcr = A chi fy on the IS 800:2007 7.1.2.1 curve (Table 10 class, Table 7 alpha), fy from the HR package, no partial factor (model strength). The post-buckling / post-yield deformation multiples (a, b, c) are MODELLING ASSUMPTIONS (literature form; IS gives no brace hysteresis model).",
+    "basis": "corotTruss brace. STRENGTHS are IS values: tension Pye = A fy, buckling Pcr = A chi fy on the IS 800 curve of the HR package's edition (2007 7.1.2.1; 2026 the Table 8 values of 14.1.2.1; Table 10 class, Table 7 alpha), fy from the HR package, no partial factor (model strength). The post-buckling / post-yield deformation multiples (a, b, c) are MODELLING ASSUMPTIONS (literature form; IS gives no brace hysteresis model).",
     "K_effective": 1.0,
     "K_basis": "modelling assumption: pin-ended brace, K = 1.0 on the full node-to-node length (the HR design may use per-axis K; the NL keeps the member length)",
     "compression": {

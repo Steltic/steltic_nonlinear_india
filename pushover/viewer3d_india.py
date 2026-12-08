@@ -139,7 +139,7 @@ function memberInfo(e){
     return rows(lines); }
   const pick = (k, arr) => { const i = IDX[k][e.tag]; return i === undefined ? null : i; };
   let i;
-  if ((i = pick('member_tags')) !== null){ const pk = Math.max(...fr.m.map(r=>r[i]||0)); lines.push(['Fibre strain ratio ε/εy now', fmt(fr.m[step][i])], ['Peak over the shown steps', fmt(pk)], ['IS 800 §12 joint rotation (reference only)', P.reference_rot ? `${P.reference_rot} rad` : '—']); }
+  if ((i = pick('member_tags')) !== null){ const pk = Math.max(...fr.m.map(r=>r[i]||0)); lines.push(['Fibre strain ratio ε/εy now', fmt(fr.m[step][i])], ['Peak over the shown steps', fmt(pk)], [P.reference_label || 'IS 800 joint rotation (reference only)', P.reference_rot ? `${P.reference_rot} rad` : '—']); }
   if ((i = pick('link_tags')) !== null) lines.push(['Link shear ductility γ/γy now', fmt(fr.l[step][i])], ['IS 18168 12.3.3.1 link rotation (reference only)', '0.08 rad']);
   if ((i = pick('elastic_tags')) !== null) lines.push(['Elastic gravity member D/C now', fmt(fr.eg[step][i])]);
   if ((i = pick('brace_tags')) !== null){ const bk = (fr.b_bk[step]||[]).includes(i); lines.push(['Axial deformation / Δy now (+tension)', fmt(fr.b_mu[step][i])], ['Buckled now', bk ? 'yes' : 'no'], ['Δc (buckling) / Δy (tension yield)', `${fmt(P.brace_spec[i][0],2)} / ${fmt(P.brace_spec[i][1],2)} mm`]); }
@@ -218,8 +218,10 @@ def _frame_indices(n, must):
 def _common(pkg, ppkg_basis=None):
     from . import india_materials as IM
     heights, _ = _heights(pkg)
+    from snl import is800 as ED
     return dict(statement=IS_NL_STATEMENT, heights=heights, H=round(sum(heights), 1), linear_drift_ratio=0.004,
-                reference_rot=IM.reference_rotation(pkg.basis.system).get("value"))
+                reference_rot=IM.reference_rotation(pkg.basis.system).get("value"),
+                reference_label="%s %s joint rotation (reference only)" % (ED.label(), ED.clause("seismic_section")))
 
 
 # ------------------------------------------------------------------ full: from the in-memory run (India _run_india)

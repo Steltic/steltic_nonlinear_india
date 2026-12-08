@@ -27,7 +27,7 @@ from . import grounding as G, rag
 # parameter table; India has no such table in any IS document, so `tries` is empty and the group is recorded
 # as a modelling assumption with HINGE_NOTE. A future AHJ-accepted source would be cited in
 # nl_plan.hinge_source (india_authority.hinge_eor_documented), not searched for here.
-HINGE_NOTE = ("IS 800:2007, IS 1893 (Part 1):2016 and IS 18168:2023 tabulate no hinge backbone for this component "
+HINGE_NOTE = ("IS 800 (2007 and 2026), IS 1893 (Part 1):2016 and IS 18168:2023 tabulate no hinge backbone for this component "
               "(nlrha.india_authority.hinge_analogue_status: found:false). The backbone in the parameter file is a "
               "modelling assumption -- information / EOR input -- and never an acceptance criterion. "
               "IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; results are for information.")
@@ -213,6 +213,8 @@ def annotate_params(job: str, ev: dict, log=print) -> dict | None:
 
 def run(job: str, log=print) -> dict:
     """The whole step. Requires the Review tab to have run on this project."""
+    from snl import is800 as _ED
+    _ED.use_job(job)                                  # the IS 800 edition of the HR package
     job = os.path.abspath(job)
     review = os.path.join(job, "review.md")
     if not os.path.exists(review):

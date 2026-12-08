@@ -95,7 +95,7 @@ def india_static_cases(cases, plan, IL):
 
 def prune_india(cases, torsion="plus", include_om0=False):
     """India default set (NL-13): factored gravity (1.5DL+1.5LL; the notional-load variants N_X / N_Y are dropped --
-    the GMNIA models the IS 800 4.3.6 imperfection explicitly), and per direction and sign the IS 800 Table 4 lateral
+    the GMNIA models the IS 800 imperfection (2007 4.3.6 / 2026 11.3.6) explicitly), and per direction and sign the IS 800 Table 4 lateral
     families 1.2(DL+LL+lateral), 1.5(DL+lateral), 0.9DL+1.5 lateral for EQ (accidental-torsion case [ea] unless
     torsion='both') and W (storey wind; member-level wind cases WM* carry no storey force and are not a DDM pattern;
     the 0.6 W partial rows are not strength patterns). [col] Omega rows only with include_om0."""

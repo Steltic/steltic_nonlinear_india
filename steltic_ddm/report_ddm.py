@@ -347,6 +347,24 @@ IS_STATEMENT = ("IS 1893 (Part 1):2016 provides no acceptance criteria for nonli
                 "The IS 800:2007 Annex B-1.2 section-capacity check at lambda = 1 is the code check of this report.")
 
 
+def is_statement() -> str:
+    """IS_STATEMENT in the edition of the job (snl/is800.py); the 2026 text adds that the analysis is optional."""
+    from snl import is800 as ED
+    if not ED.fourth():
+        return IS_STATEMENT
+    return ("IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; results are for information. "
+            "IS 800:2026 permits advanced analysis (11.1.1(c), Annex B) and requires none. The IS 800:2026 Annex B-1.2 "
+            "section-capacity check at lambda = 1 is the code check of this report.")
+
+
+def _edition_of(options):
+    """Re-render a stored result in the edition it was produced under (`is800_edition` in its options)."""
+    from snl import is800 as ED
+    if isinstance(options, dict) and options.get("is800_edition"):
+        ED.set_edition(options["is800_edition"])
+    return ED
+
+
 def restraint_summary_text(s):
     """The DDM restraint summary stored in ddm_results.json (options.peb_restraints.summary), in public words: no ticket
     ids, no cfg keys; the design ruling with its meaning (2026-10 check fixes, finding 5)."""
@@ -476,15 +494,16 @@ def _imposed_basis_by_combo(runs, o):
 
 
 def build_india(out_dir, nm, cfg, gate, runs, sensitivity, options, member_table):
+    ED = _edition_of(options)
     name = nm.name
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     o = options
     gg = o.get("gravity_gate") or {}
     P = ['<title>%s DDM (IS 800 Annex B)</title><style>%s</style><div class="wrap">' % (_h(name), CSS),
-         '<div class="eyebrow">Advanced analysis · IS 800:2007 Annex B · information + B-1.2 code check</div>',
+         '<div class="eyebrow">Advanced analysis · %s Annex B · information + B-1.2 code check</div>' % ED.label(),
          '<h1>%s — advanced (GMNIA) analysis</h1>' % _h(name),
          '<div class="meta"><span>%s</span><span>kN · mm · MPa (analysis N-mm, E = 200 000 MPa)</span><span>openseespy GMNIA</span></div>' % now,
-         '<div class="flag"><b>%s</b></div>' % _h(IS_STATEMENT)]
+         '<div class="flag"><b>%s</b></div>' % _h(is_statement())]
     # 1 gates
     P.append('<h2>1 · Gates</h2><p>Transfer gate (periods, lateral stiffness): <b>%s</b>. Gravity transfer gate (member forces at λ = 1 vs '
              'the HR design\'s member forces, ±%.0f %%): <b>%s</b> — %s.</p>' % ("ok" if gate.get("ok") else "FAIL", 100 * (gg.get("tol") or 0.05),
@@ -526,7 +545,7 @@ def build_india(out_dir, nm, cfg, gate, runs, sensitivity, options, member_table
     elif pr:
         P.append('<li>PEB shed: welded plate I and web-tapered I members (the tapered ones as the HR stepped prismatic '
                  'segments) as plate fibres, without a residual-stress pattern and without local buckling (slender webs: the '
-                 'B-1.2 check uses the IS 800 3.7.2(d) effective section, the fibres the gross plates). %s. Lateral restraints '
+                 'B-1.2 check uses the ' + ED.cite('effective') + ' effective section, the fibres the gross plates). %s. Lateral restraints '
                  'tie the member to the roof diaphragm (rafters) or to a rigid stud pinned at the column base and tied to its top '
                  '(columns, the wall racking line); torsional restraints act on the member axis. The beam-columns have no warping '
                  'degree of freedom, so the welded I sections carry G J + π² E C<sub>w</sub> / L<sub>t</sub>² as their torsional '
@@ -536,7 +555,7 @@ def build_india(out_dir, nm, cfg, gate, runs, sensitivity, options, member_table
     P.append('<li>Out-of-plumb ψ = 1/%d — %s. Member bow %s (hollow sections 1/%d).</li>' % (
         round(1 / o.get("psi", 1 / 200)), _h(_stored_text(o.get("psi_basis"))), _h(o.get("bow_basis") or ""),
         round(1 / (o.get("bow_hollow") or o.get("bow", 1 / 1000)))))
-    P.append('<li>Combinations: IS 800:2007 Table 4 combinations of the HR design\'s load plan (IS 875 / IS 1893), applied proportionally and scaled by λ.</li>')
+    P.append('<li>Combinations: %s Table 4 combinations of the HR design\'s load plan (IS 875 / IS 1893), applied proportionally and scaled by λ.</li>' % ED.label())
     P.append('<li>λ<sub>u</sub> is reported only at a detected limit point: LIMIT_POINT (λ falls over ≥ 2 converged steps — negative tangent), '
              'PLASTIC_PLATEAU (tangent < 2 %% of elastic) or DUCTILITY_CAP (max fibre strain = %.0f ε<sub>y</sub>). Runs stopped by the clock '
              'or the step budget are NO_LIMIT_POINT and are not capacities. Solver: displacement control with an algorithm ladder '
@@ -550,10 +569,13 @@ def build_india(out_dir, nm, cfg, gate, runs, sensitivity, options, member_table
                  o.get("strain_cap") or 0, _h(_time_limit_text(o))))
     b11 = o.get("b11") or {}
     if b11:
-        P.append('<p>B-1.1 preconditions: sections %s (IS 800 Table 2); lateral restraint: %s. <i>%s</i></p>' % (
+        P.append('<p>B-1.1 scope (%s): sections %s (%s Table 2); lateral restraint: %s. <i>%s</i> %s</p>' % (
+            _h(b11.get("ruling") or ED.B11_RULING),
             "all plastic/compact" if b11.get("ok") else "NOT all plastic/compact: " + ", ".join(
                 "%s %s" % (x["section"], x["cls"]) for x in b11.get("sections", []) if x.get("cls") not in ("plastic", "compact")),
-            _h(str(b11.get("lateral_restraint") or "").replace("EOR statement", "design engineer's statement")), _h(b11.get("quote"))))
+            ED.label(), _h(str(b11.get("lateral_restraint") or "").replace("EOR statement", "design engineer's statement")
+                           .replace("statement required (not checked)", "statement (not checked)")),
+            _h(b11.get("quote")), _h(b11.get("earthquake") or ED.b11_eq())))
     # 3 capacity table
     P.append('<h2>3 · Load factor by combination</h2>' + _solver_failure_html(runs) + '<div class="tw"><table><tr><th>combination</th><th>kind</th><th>imperf.</th>'
              '<th>λ first yield</th><th>λ<sub>u</sub> / status</th><th>φ<sub>s</sub>·λ<sub>u</sub> (literature φ<sub>s</sub>, information)</th>'
@@ -568,13 +590,11 @@ def build_india(out_dir, nm, cfg, gate, runs, sensitivity, options, member_table
             _h(r["combo"][0]), r["summary"]["kind"], r["imp"], ("%.2f" % res["first_yield"]) if res.get("first_yield") else "—",
             _h(_lam(res)), ("%.3f (φs %.2f)" % (_floor3(r["check"][0]), r["phi"]["phi_s"])) if r["check"][0] is not None else "—",
             _h(r["cls"]["mechanism"]), roof, res["steps"], res["seconds"]))
-    P.append('</table></div><p class="cap">φ<sub>s</sub> values are US/AU literature calibrations (not calibrated for IS 800 Table 4 load '
+    P.append('</table></div><p class="cap">φ<sub>s</sub> values are US/AU literature calibrations (not calibrated for ' + ED.label() + ' Table 4 load '
              'factors / IS 875 statistics); shown for information, no pass/fail.</p>')
     P.append(_phi_s_notes_html(runs))
     # 4 B-1.2
-    P.append('<h2>4 · IS 800 Annex B-1.2 section-capacity check at λ = 1</h2><p><i>%s</i></p>' % _h(
-        "IS 800:2007 B-1.2: 'For the strength limit state, it shall be sufficient to satisfy the section capacity requirements of "
-        "Section 8 ... Section 7 ... Section 9 ... Section 10.'"))
+    P.append('<h2>4 · %s Annex B-1.2 section-capacity check at λ = 1</h2><p><i>%s</i></p>' % (ED.label(), _h(ED.b12_quote())))
     for r in runs:
         b = r.get("b12")
         if not b:
@@ -629,11 +649,15 @@ def build_india(out_dir, nm, cfg, gate, runs, sensitivity, options, member_table
 
 
 def ddm_block_india(nm, gate, runs, sensitivity, options, member_table):
+    ED = _edition_of(options)
     return {
-        "method": "Advanced analysis (GMNIA) per IS 800:2007 Annex B -- information; B-1.2 section-capacity check at lambda = 1",
-        "statement": IS_STATEMENT,
-        "basis": ["IS 800:2007 4.1.1, 4.3.6, Table 34, Annex B-1.1 / B-1.2", "IS 2062 (Part 1):2025 Table 3",
-                  "phi_s: literature (Zhang, Shayan, Rasmussen & Ellingwood 2016) -- information only, not calibrated for IS 800 Table 4"],
+        "method": "Advanced analysis (GMNIA) per %s Annex B -- information; B-1.2 section-capacity check at lambda = 1" % ED.label(),
+        "is800_edition": ED.edition(),
+        "statement": is_statement(),
+        "basis": ["%s %s, %s, %s, Annex B-1.1 / B-1.2" % (ED.label(), ED.clause("methods"), ED.clause("notional"),
+                                                         ED.clause("straightness")),
+                  "IS 2062 (Part 1):2025 Table 3",
+                  "phi_s: literature (Zhang, Shayan, Rasmussen & Ellingwood 2016) -- information only, not calibrated for %s Table 4" % ED.label()],
         "model": {"material": "Steel01 fy per section (IS 2062 Table 3) E=200000 MPa b=%.3f" % options.get("hardening", 0.002),
                   "out_of_plumb": "1/%d (%s)" % (round(1 / options.get("psi", 1 / 200)), _stored_text(options.get("psi_basis"))),
                   "out_of_straightness": options.get("bow_basis"), "units": "N, mm, MPa",

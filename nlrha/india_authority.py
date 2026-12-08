@@ -31,18 +31,52 @@ import os
 from typing import Any
 
 JURISDICTION = "india"
+
+# Owner ruling 2026-12-08: IS 800:2026 (11.1.1, Annex B) and IS 1893 require no nonlinear analysis, so pushover,
+# NLRHA and the DDM are each optional. The analyses the user chose for a job are recorded in <job>/nl_analyses.json
+# ({"analyses": [...]}, written by `snl run --analyses`); the completeness gate judges only those. No file = all three.
+ANALYSES = ("pushover", "nlrha", "ddm")
+SELECTION_FILE = "nl_analyses.json"
+
+
+def selected_analyses(job_dir) -> tuple:
+    """The analyses chosen for this job (pushover / nlrha / ddm), in the canonical order; all three when unrecorded."""
+    try:
+        with open(os.path.join(str(job_dir or ""), SELECTION_FILE), encoding="utf-8") as f:
+            got = (json.load(f) or {}).get("analyses")
+    except (OSError, ValueError, AttributeError):
+        return ANALYSES
+    sel = tuple(a for a in ANALYSES if a in {str(x).lower() for x in (got or [])})
+    return sel or ANALYSES
+
+
+def write_selected_analyses(job_dir, analyses) -> tuple:
+    """Record the analyses the user chose (`snl run --analyses`)."""
+    sel = tuple(a for a in ANALYSES if a in {str(x).lower() for x in (analyses or [])}) or ANALYSES
+    with open(os.path.join(job_dir, SELECTION_FILE), "w", encoding="utf-8") as f:
+        json.dump(dict(analyses=list(sel), note="chosen by the user; IS 800 and IS 1893 require none of the three -- "
+                       "the completeness gate judges only these"), f, indent=1)
+    return sel
 try:                                             # NL-3: $INDIA_CORPUS_ROOT, sibling corpus folder, else /workspace
     from snl.india_collections import corpus_root as _corpus_root
     CORPUS_ROOT = _corpus_root()
 except Exception:                                # pragma: no cover - snl always importable in this repo
     CORPUS_ROOT = "/workspace/engineering_rag_india"   # historical builder-box path (snl.india_collections)
 PRIMARY_STEM = "IS_1893_Part_1_2016"
-DESIGN_STEM = "IS_800_2007"
+DESIGN_STEM = "IS_800_2007"          # the third revision; design_stem() gives the edition of the current job
+
+
+def design_stem() -> str:
+    """IS_800_2007 or IS_800_2026: the IS 800 edition of the HR package (snl/is800.py)."""
+    from snl import is800 as _ED
+    return _ED.stem()
+
 
 # Canonical stems the NL agent must hit via RAG for seismic/time-history jobs.
 NL_STEMS = (
     "IS_1893_Part_1_2016",
     "IS_800_2007",
+    "IS_800_2026",
     "IS_875_Part_1_2026",
     "IS_875_Part_2_1987",
     "IS_875_Part_3_2015",
@@ -147,7 +181,7 @@ ASCE_GAPS = [
         "usa": "ASCE/SEI 41-23 NSP + AISC 342-22 component tables",
         "note": (
             "No IS 1893 / IS 800 pushover (NSP) procedure or steel hinge / acceptance "
-            "(IO/LS/CP) tables in the India corpus. IS 800:2007 §4.5 Plastic Analysis addresses "
+            "(IO/LS/CP) tables in the India corpus. IS 800 Plastic Analysis (2007 §4.5; 2026 §11.5) addresses "
             "static plastic design (plastic/compact sections, hinge stiffeners) — NOT an ASCE 41 "
             "analogue for nonlinear static performance acceptance. Pushover hinge_params stay "
             "verified:false until an AHJ-accepted source is retrieved and cited. Do not invent."
@@ -155,6 +189,8 @@ ASCE_GAPS = [
         "corpus_checks": {
             "IS_1893 plastic hinge|pushover|acceptance criteria": "found:false",
             "IS_800_2007 plastic hinge (4.5.x)": "found:true but static plastic analysis only — not NSP acceptance",
+            "IS_800_2026 plastic hinge (11.5.x)": "found:true but static plastic analysis only — not NSP acceptance; "
+                                                 "11.1.1: plastic analysis not for design earthquake forces",
         },
     },
     {
@@ -463,7 +499,7 @@ def hinge_analogue_status() -> dict:
         "hinge_params_path": "pushover/hinge_params.json",
         "hinge_params_verified": False,
         "action": (
-            "Leave UNVERIFIED banner; do not invent IO/LS/CP from IS 800 §4.5 plastic analysis. "
+            "Leave UNVERIFIED banner; do not invent IO/LS/CP from IS 800 plastic analysis (2007 §4.5; 2026 §11.5). "
             "If AHJ accepts a foreign standard, cite it in nl_plan.hinge_source with found:true."
         ),
     }
@@ -599,7 +635,7 @@ def peb_disclosures(job_dir) -> list[dict]:
                  note="NL-33: welded plate I and web-tapered I members (the tapered ones as the HR engine's stepped "
                       "prismatic segments) are plate fibres in the pushover, NLRHA and DDM models: no residual-stress pattern "
                       "for welded plates, and no local buckling -- slender (IS 800 Table 2 class 4) webs keep their gross "
-                      "plates in the fibres, while the DDM B-1.2 check uses the IS 800 3.7.2(d) effective section. Web "
+                      "plates in the fibres, while the DDM B-1.2 check uses the IS 800 effective section (2007 3.7.2(d); 2026 10.8.2(d)). Web "
                       "local buckling and flange-induced web buckling at large rotations are therefore not captured.")]
     ddm = _read_json(os.path.join(job_dir, "ddm_results.json")) or {}
     pr = (ddm.get("options") or {}).get("peb_restraints")
@@ -1093,6 +1129,10 @@ def complete_allowed(
     eor = hinge_eor_documented(cfg_or_job, job_dir=job_dir)
     nsp = nsp_acceptance_tables_status(cfg_or_job, job_dir=job_dir)
     hinge_verified = bool(nsp.get("hinge_params_verified")) or eor.get("eor_documented")
+    _jd = job_dir or (cfg_or_job if isinstance(cfg_or_job, str) else None)
+    if _jd and not ({"pushover", "nlrha"} & set(selected_analyses(_jd))):
+        disc = dict(disc, ok=True)                     # DDM only: the pushover / NLRHA plasticity and disclosures do not apply
+        plast = dict(plast, fibre_ok=True)
 
     if not disc["ok"]:
         reasons.extend(disc["problems"] or [])
@@ -1378,13 +1418,15 @@ def artefact_gate(job_dir: str | None) -> dict:
     reasons, checks = [], {}
     if not job_dir or not os.path.isdir(job_dir):
         return dict(ok=False, reasons=["no job folder / analysis artefacts -- COMPLETE refused"], checks={}, capacity_shortfall=False)
-    po = _read_json(os.path.join(job_dir, "pushover", "pushover_package.json"))
-    nl = _read_json(os.path.join(job_dir, "nlrha", "nlrha_package.json"))
+    sel = selected_analyses(job_dir)                   # owner 2026-12-08: only the analyses the user chose are judged
+    checks["analyses"] = list(sel)
+    po = _read_json(os.path.join(job_dir, "pushover", "pushover_package.json")) if "pushover" in sel else None
+    nl = _read_json(os.path.join(job_dir, "nlrha", "nlrha_package.json")) if "nlrha" in sel else None
     checks["pushover_package"] = bool(po)
     checks["nlrha_package"] = bool(nl)
-    if not po:
+    if not po and "pushover" in sel:
         reasons.append("pushover/pushover_package.json missing")
-    if not nl:
+    if not nl and "nlrha" in sel:
         reasons.append("nlrha/nlrha_package.json missing")
     india = (po or {}).get("jurisdiction") == "india" or (nl or {}).get("jurisdiction") == "india"
     if po:
@@ -1433,7 +1475,7 @@ def artefact_gate(job_dir: str | None) -> dict:
         if mo and not mo.get("participation_sum_ok", False):
             reasons.append("modal participation sums exceed 1")
     # DDM
-    ddm = _read_json(os.path.join(job_dir, "ddm_results.json"))
+    ddm = _read_json(os.path.join(job_dir, "ddm_results.json")) if "ddm" in sel else None
     if ddm and ddm.get("runs"):
         # second wave: results stored before the NL-36 guard are read through it, as the report and the site index read
         # them -- a stored runaway (IN_Ex18 2026-09: lambda -732 at a 'ductility cap') blocks here too, never 'complete'
@@ -1447,7 +1489,8 @@ def artefact_gate(job_dir: str | None) -> dict:
             pass
     shortfall = False
     if not ddm:
-        reasons.append("ddm_results.json missing")
+        if "ddm" in sel:
+            reasons.append("ddm_results.json missing")
     else:
         g = (ddm.get("gravity_gate") or {})
         if not g.get("ok"):
@@ -1504,9 +1547,10 @@ def artefact_gate(job_dir: str | None) -> dict:
             reasons.append("snl_summary.json records no input hashes (stale format)")
         elif stale:
             reasons.append("snl_summary.json is STALE for %s -- regenerate (`snl report`)" % ", ".join(stale))
-    # nl_plan
+    # nl_plan (the IS 1893 hazard of the pushover target and the NLRHA records; not used by a DDM-only job)
     try:
-        errs = [m for sev, m in validate_nl_plan(job_dir=job_dir) if sev == "ERROR"]
+        errs = ([m for sev, m in validate_nl_plan(job_dir=job_dir) if sev == "ERROR"]
+                if {"pushover", "nlrha"} & set(sel) else [])
     except Exception:
         errs = []
     if errs:

@@ -45,7 +45,8 @@ Send the stem in `doc`. The collection name is what the activity log and the rep
 
 | Document | `doc` | Collection | What it governs |
 |---|---|---|---|
-| IS 800:2007 | `IS_800_2007` | `engineering_standards_IS800` | Hot-rolled members and connections, stability, Section 12 seismic |
+| IS 800:2026 | `IS_800_2026` | `engineering_standards_IS800` | Fourth revision (established 28 October 2026): members 13–16, connections 17, Section 18 seismic (18.7 / 18.8 / 18.11 joint rotations, 18.13 NDF), Annex B advanced analysis |
+| IS 800:2007 | `IS_800_2007` | `engineering_standards_IS800_2007` | Third revision (legacy projects): hot-rolled members and connections, stability, Section 12 seismic |
 | IS 18168:2023 | `IS_18168_2023` | `engineering_standards_IS18168` | Steel seismic design and detailing: Ry / Ru, the overstrength factor, zone restrictions |
 | IS 1893 (Part 1):2016 + Amd 1, 2 | `IS_1893_Part_1_2016` | `engineering_standards_IS1893` | Seismic loads: zone, spectrum, R, I, drift, irregularity |
 | IS 875 (Part 1):2026 | `IS_875_Part_1_2026` | `engineering_standards_IS875_P1` | Dead loads (unit weights) |
@@ -73,7 +74,7 @@ Choose in this order: **material → system → member → loading → method**,
 |---|---|---|
 | **HR Steel** | IS 800, IS 18168, IS 808 / IS 1161 / IS 2062, and IS 816 / IS 9595 / IS 4000 for connections | IS 801 / IS 811 (unless the job has CFS members) |
 | **CFS Steel** | IS 801, IS 811 (+ Amd 1) | IS 800 / IS 18168, **except** for the hot-rolled lateral frame with an allow-listed `purpose` (`lateral_frame_is800`, `serviceability_limits_table6`, …). Without one the tool refuses (C6). Never use IS 800 for a cold-formed member capacity. |
-| **NL Review** | IS 1893 (spectrum, drift, time history), IS 800 Section 12 (joint rotation, reference only), IS 18168 (Ry / Ru, capacity design), IS 2062 Table 3, IS 808 | Any foreign document |
+| **NL Review** | IS 1893 (spectrum, drift, time history), IS 800 Section 12 / Section 18 of the package's edition (joint rotation, reference only), IS 18168 (Ry / Ru, capacity design), IS 2062 Table 3, IS 808 | Any foreign document |
 | **All** | Loads, every job: IS 875 Parts 1–5 and IS 1893. Write each value into `cfg["load_plan"]` with its hit file and quote. | Any foreign standard: there is no foreign design basis (D3) |
 
 ---
@@ -83,6 +84,8 @@ Choose in this order: **material → system → member → loading → method**,
 These were checked against the corpus.
 
 ```
+IS_800_2026          section 11.1.1 · 11.3.6 · 14.1.2.1 · 15.2.1.2 · 16.3.1 · 18.7.1 · 18.8.1 · 18.10.1 · 18.11.1 · 18.13 · annex B-1.1 · B-1.2
+                     table Table 2 · Table 4 · Table 5 · Table 7 · Table 8(A)…8(E) · Table 10
 IS_800_2007          section 8.2.2 · 8.2.2.1 · 7.1.2.1 · 9.3.2.2 · 12.8 · annex E-1.1
                      table Table 2 · Table 4 · Table 5 · Table 6 · Table 8(a) · Table 9(a)…9(d) · Table 13(a) · Table 13(b)
 IS_1893_Part_1_2016  section 6.4.2 · 7.2.4 · 7.6.2 · 7.8.2 · 7.11.1.1 · 7.11.3
@@ -206,7 +209,7 @@ If step 5 answers, the result says which document answered (`also_found_in`, or 
   - IS 2062 `Table 3`;
   - IS 18168 `Table 1`;
   - IS 1893 `Table 3` / `Table 8` / `6.4.2` / `7.2.4`;
-  - IS 800 Section 12 by system.
+  - IS 800 by system: Section 12 in an IS 800:2007 package, Section 18 in an IS 800:2026 package (the HR package's `is800_edition`).
 - **The row comes from the building.**
 - **The transcriber only copies.** Whether it is the hub's model or an agent writing `collect_answers.json` from `collect_request.md`, it copies each value with a verbatim quote from the passages it was given. It must not search, and it must not use a value that is not in those passages.
 

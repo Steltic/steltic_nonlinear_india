@@ -857,7 +857,7 @@ def imk_hinge_si_status() -> dict:
         "note": (
             "No IS 1893 / IS 800 NSP hinge acceptance analogue in corpus. "
             "Leaving ModIMKPeakOriented arithmetic in ksi is intentional; "
-            "do not invent IO/LS/CP from IS 800 §4.5 plastic analysis."
+            "do not invent IO/LS/CP from IS 800 plastic analysis (2007 §4.5; 2026 §11.5)."
         ),
         "action": "Use fibre plasticity for native N-mm India jobs; keep UNVERIFIED banner on IMK path.",
     }

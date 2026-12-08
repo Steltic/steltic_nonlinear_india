@@ -1,11 +1,13 @@
 # Feedback loops — three ways the nonlinear analyses hand a re-design back to HR Steel
 
 > **INDIA FORK — read first (owner rulings D3/D6/D7, 2026-09-20).** For India jobs the governing documents are
-> IS 1893 (Part 1):2016 + Amd 1–2, IS 800:2007, IS 18168:2023, IS 875, IS 2062, IS 808 / IS 1161 (corpus stems
-> `IS_1893_Part_1_2016`, `IS_800_2007`, `IS_18168_2023`, `IS_2062_Part_1_2025`). The NL target is the IS 1893 **elastic**
+> IS 1893 (Part 1):2016 + Amd 1–2, IS 800 (2007 or 2026, the edition of the HR package), IS 18168:2023, IS 875, IS 2062, IS 808 / IS 1161 (corpus stems
+> `IS_1893_Part_1_2016`, `IS_800_2007` / `IS_800_2026`, `IS_18168_2023`, `IS_2062_Part_1_2025`). The NL target is the IS 1893 **elastic**
 > spectrum (DBE = (Z/2)·I·Sa/g, MCE = Z·I·Sa/g, never ÷R); both levels are run. IS 1893 provides no acceptance criteria
 > for nonlinear analysis — results are **informative** (no ACCEPTABLE/NOT ACCEPTABLE, no ASCE 7 Ch.16 / ASCE 41 / BPON,
-> no Risk Category); IS 800 §12 rotations (0.02/0.04 rad) are reference values; the DDM code check is IS 800 Annex B-1.2.
+> no Risk Category); IS 800 joint rotations (2007 Section 12, 2026 Section 18: 0.02/0.04 rad; none stated for a 2026 OMF
+> or NDF) are reference values; the DDM code check is IS 800 Annex B-1.2. Pushover, NLRHA and DDM are each optional; the
+> B-1.1 scope (compact sections, full lateral restraint) is information only and never blocks a run (owner, 2026-12-08).
 > ASCE/AISC/FEMA material below applies to the USA regression fixtures only; the FEMA P-695 set is a record library
 > (information). Do not retrieve ASCE7/AISC stems for India jobs — they are not in the India corpus.
 

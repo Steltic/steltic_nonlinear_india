@@ -99,7 +99,8 @@ CITE = {
         "clause": "6.4.2 / 3.28",
         "cite": "IS 1893 (Part 1):2016 6.4.2 Sa/g with Z (3.28 PGA 'considered by this standard'); "
                 "DBE = (Z/2)·I·Sa/g, MCE = Z·I·Sa/g — owner ruling D6 (Z/2 = DBE convention of "
-                "IS 1893:2002; IS 800:2007 4.1.1 'maximum credible earthquake'); R never applied",
+                "IS 1893:2002, the MCE being the shaking Z itself describes; IS 800:2007 4.1.1 named the 'maximum "
+                "credible earthquake', IS 800:2026 11.1.1 no longer does -- the basis is IS 1893 alone); R never applied",
         "found": True,
     },
     "site_specific": {

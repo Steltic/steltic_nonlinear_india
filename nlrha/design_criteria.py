@@ -43,7 +43,7 @@ def _rc(pkg, calc, cfg_text, override=None):
 
 INDIA_DOCS = (
     "IS 1893 (Part 1):2016 + Amendment 1 (2017) + Amendment 2 (2020) -- Criteria for Earthquake Resistant Design of Structures (6.4.2 spectrum, 7.7.4 time history, 7.8.2 accidental eccentricity, 7.3/7.4 seismic weight)",
-    "IS 800:2007 -- General Construction in Steel (4.1.1, 4.3.6, 7.1.2, 8.2.1, 9.3.1, Section 12, Annex B-1)",
+    "IS 800 -- General Construction in Steel",
     "IS 18168:2023 -- Earthquake Resistant Design and Detailing of Steel Buildings (reference deformation values where IS 800 is silent)",
     "IS 875 (Part 1):2026, (Part 2):1987, (Part 3):2015, (Part 5):1987 -- loads and load combinations of the linear package",
     "IS 2062 (Part 1):2025 -- Hot rolled structural steel (Table 3 yield stress by thickness)",
@@ -51,15 +51,26 @@ INDIA_DOCS = (
 )
 
 
+def is800_doc_line() -> str:
+    """The IS 800 line of the governing documents, in the edition of the HR package (snl/is800.py)."""
+    from snl import is800 as ED
+    return "%s -- General Construction in Steel (%s, %s, %s, %s, %s, %s, Annex B-1)" % (
+        ED.label(), ED.clause("methods"), ED.clause("notional"), ED.clause("compression"), ED.clause("bending"),
+        ED.clause("interaction"), ED.clause("seismic_section"))
+
+
 def content_india(g, project=None, engineer=None, reviewer=None):
     """India design-criteria draft (IS documents only; NL results informative, owner ruling D7)."""
+    from snl import is800 as ED
     pkg, b = g["pkg"], g["pkg"].basis
     ind = b.india or {}
     S = []
     s = Section("1. Purpose and scope"); S.append(s)
-    s.p("Criteria for the nonlinear static (pushover), nonlinear response-history (IS 1893 7.7.4) and advanced (IS 800 Annex B) "
+    s.p("Criteria for the nonlinear static (pushover), nonlinear response-history (IS 1893 7.7.4) and advanced (%s Annex B) "
         "analyses of %s. IS 1893 (Part 1):2016 provides no acceptance criteria for nonlinear analysis; results are for information. "
-        "The linear IS 800 / IS 1893 design package remains the design basis. DRAFT for the design engineer." % pkg.name)
+        "All three analyses are optional: %s permits them and requires none (%s; Annex B). "
+        "The linear IS 800 / IS 1893 design package remains the design basis. DRAFT for the design engineer." % (
+            ED.label(), pkg.name, ED.label(), ED.clause("methods")))
     s.t([["Item", "Value", "Source"], ["Project", project or "[project]", "input"],
          ["System", str(b.system), "calc_package / load_plan"],
          ["Zone / Z / soil / I", "%s / %s / %s / %s" % (ind.get("zone"), ind.get("Z"), ind.get("soil"), ind.get("I")), "seismic_calc.json, load_plan.json"],
@@ -67,7 +78,7 @@ def content_india(g, project=None, engineer=None, reviewer=None):
          ["Design engineer", engineer or "[name]", "input"], ["Reviewer", reviewer or "[name]", "input"]])
     s = Section("2. Governing documents"); S.append(s)
     for d in INDIA_DOCS:
-        s.b(d)
+        s.b(is800_doc_line() if d.startswith("IS 800 --") else d)
     s.p("Foreign documents are not a design basis (owner ruling D3). The ground-motion record library (FEMA P-695 far-field set, PEER NGA) is information only.")
     s = Section("3. Hazard"); S.append(s)
     s.p("Target = IS 1893 elastic spectrum (6.4.2 shape, 5 % damping), never divided by R (owner ruling D6): "
@@ -76,7 +87,8 @@ def content_india(g, project=None, engineer=None, reviewer=None):
     s.p("Record library (information): FEMA P-695 far-field set; selection and scaling rules per EOR; IS 1893 7.7.4 compatibility with "
         "the design spectrum over the building's period range (suite mean >= 0.9 x target is the adopted convention). Scale-factor bounds: set by the design engineer in the nonlinear analysis plan.")
     s = Section("5. Model"); S.append(s)
-    for it in ("3-D fibre model (forceBeamColumn, Lobatto) rebuilt from the linear model; braces corotational truss with IS 800 7.1.2.1 buckling strength.",
+    for it in ("3-D fibre model (forceBeamColumn, Lobatto) rebuilt from the linear model; braces corotational truss with %s buckling strength%s." % (
+                   ED.cite("curve"), " (the Table 8 values)" if ED.fourth() else ""),
                "Steel: IS 2062 Table 3 fy by grade and thickness band; expected-strength factor = EOR input (default 1.0).",
                "Mass and gravity = IS 1893 seismic weight (7.3/7.4; Table 10 imposed share; roof imposed per 7.3.2); gate |sum m g - W| <= 1 %.",
                "Damping: Rayleigh, the ratio set in the nonlinear analysis plan (a warning above the adopted cap). Accidental eccentricity 0.05 b (IS 1893 7.8.2) on by default.",
@@ -85,9 +97,12 @@ def content_india(g, project=None, engineer=None, reviewer=None):
     s = Section("6. Reported quantities (information, no verdict)"); S.append(s)
     for it in ("Storey drifts (per record, suite mean and max).", "Base shear vs design VB and vs the elastic Sa(T1)·W.",
                "Displacement ductility demand from the pushover yield displacement.",
-               "Member fibre-strain ratios and chord rotations, shown against IS 800 §12 joint-rotation capacities "
-               "(0.02 rad OMF/OCBF, 0.04 rad SMF/SCBF) as reference values.",
-               "DDM: lambda_u only at detected limit points (otherwise the sweep is reported as having no limit point); IS 800 Annex B-1.2 section-capacity check at lambda = 1 (a code check)."):
+               ("Member fibre-strain ratios and chord rotations, shown against %s Section 18 joint-rotation capacities "
+                "(0.02 rad OCBF 18.7.1, 0.04 rad SCBF 18.8.1 and SMF 18.11.1) as reference values; OMF (18.10.1), NDF "
+                "(18.3.5 / 18.13) and EBF (18.9.1) state none." % ED.label()) if ED.fourth() else
+               ("Member fibre-strain ratios and chord rotations, shown against IS 800:2007 Section 12 joint-rotation capacities "
+                "(0.02 rad OMF/OCBF, 0.04 rad SMF/SCBF) as reference values."),
+               "DDM: lambda_u only at detected limit points (otherwise the sweep is reported as having no limit point); %s Annex B-1.2 section-capacity check at lambda = 1 (a code check)." % ED.label()):
         s.b(it)
     return S
 
@@ -323,7 +338,8 @@ def write(job, out=None, project=None, engineer=None, reviewer=None, params_path
     out = out or g["job"]
     os.makedirs(out, exist_ok=True)
     if india:
-        title = "Design criteria for nonlinear analyses -- IS 1893 (Part 1):2016 7.7.4 / IS 800:2007 Annex B (information)"
+        from snl import is800 as ED
+        title = "Design criteria for nonlinear analyses -- IS 1893 (Part 1):2016 7.7.4 / %s Annex B (information)" % ED.label()
         sub = "%s · DRAFT generated %s for the design engineer" % (g["name"], datetime.date.today().isoformat())
     else:
         title = "Design criteria for nonlinear response history analysis (ASCE 7-22 §16.1.4)"

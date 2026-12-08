@@ -13,9 +13,15 @@ import os
 
 # collection alias (with or without engineering_standards_ prefix) -> stem
 COLLECTION_TO_STEM: dict[str, str] = {
-    # Design
-    "IS800": "IS_800_2007",
-    "IS_800": "IS_800_2007",
+    # Design. The general IS 800 collection is the fourth revision (IS 800:2026, established 28 October 2026); the
+    # third revision is asked for by name -- as steltic_india india_collections and the corpus manifest do. An NL job
+    # names the edition of its HR package (snl/is800.py), never the bare alias.
+    "IS800": "IS_800_2026",
+    "IS_800": "IS_800_2026",
+    "IS800_2026": "IS_800_2026",
+    "IS_800_2026": "IS_800_2026",
+    "IS800_2007": "IS_800_2007",
+    "IS_800_2007": "IS_800_2007",
     "IS808": "IS_808_2021",
     "IS_808": "IS_808_2021",
     "IS816": "IS_816_1969",
@@ -71,7 +77,8 @@ for _k, _v in list(COLLECTION_TO_STEM.items()):
     COLLECTION_TO_STEM.setdefault(f"engineering_standard_{_k}", _v)
 
 STEM_TO_COLLECTION: dict[str, str] = {
-    "IS_800_2007": "engineering_standards_IS800",
+    "IS_800_2026": "engineering_standards_IS800",
+    "IS_800_2007": "engineering_standards_IS800_2007",
     "IS_808_2021": "engineering_standards_IS808",
     "IS_816_1969": "engineering_standards_IS816",
     "IS_9595_1996": "engineering_standards_IS9595",
@@ -128,6 +135,7 @@ LOAD_COLLECTIONS = [
 
 DESIGN_COLLECTIONS = [
     "engineering_standards_IS800",
+    "engineering_standards_IS800_2007",
     "engineering_standards_IS808",
     "engineering_standards_IS816",
     "engineering_standards_IS9595",
@@ -141,6 +149,7 @@ DESIGN_COLLECTIONS = [
 NL_COLLECTIONS = [
     "engineering_standards_IS1893",
     "engineering_standards_IS800",
+    "engineering_standards_IS800_2007",
     "engineering_standards_IS18168",
     "engineering_standards_IS2062",
     "engineering_standards_IS808",
